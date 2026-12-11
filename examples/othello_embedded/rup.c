@@ -239,7 +239,9 @@ static int flush_answers(void)
 // -----------------------------------------------------------------------------
 // The trap handler of hart 0
 // -----------------------------------------------------------------------------
-static void __attribute__((interrupt("machine"))) rup_trap(void)
+// aligned(4): mtvec keeps only bits 31:2 of the address, and with compressed
+// instructions GCC may put a function on a 2-byte boundary.
+static void __attribute__((interrupt("machine"), aligned(4))) rup_trap(void)
 {
     unsigned int cause = read_csr(mcause);
     if ((cause & MCAUSE_INTERRUPT) == 0u) {
