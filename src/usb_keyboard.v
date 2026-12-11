@@ -15,7 +15,8 @@
 //   50-61 : Z X C V B N M , . / \ (ro) Right-Shift
 //   62-63 : Left-Alt  Muhenkan
 // Keys not listed are ignored. Holding a key produces one event; release and
-// press again for another. Reports with the "phantom" rollover error code are
+// press again for another. Events come out in the order the keys were pressed,
+// up to 17 of them waiting (16 in the FIFO, one in key_index). Reports with the "phantom" rollover error code are
 // ignored.
 //
 // space_held reports whether Space is currently held down (fpga_top.v turns a
@@ -164,38 +165,85 @@ module usb_keyboard (
         else if (new_report) space_held <= space_in_snap;
     end
 
+    // Newly pressed keys go into a FIFO in the order they were pressed. (A
+    // bitmap of pending keys, used before, gave them back in index order: when
+    // the CPU was busy, "d3" came out as "3" then "d", since the number keys
+    // have lower indexes than the letters.) Keys that appear together in one
+    // report are queued in the order of the report's key slots, which is the
+    // order they were pressed on boot-protocol keyboards; the modifier keys
+    // come last.
     reg  [63:0] prev;      // keys held in the previous report
-    reg  [63:0] pending;   // pressed but not yet reported
+    reg  [63:0] fresh;     // newly pressed keys of the latest report, not yet queued
+    reg  [39:0] rep;       // the latest report, walked one slot per clock
+    reg  [2:0]  slot;      // 0-3: key1..key4, 4: Right Shift, 5: Left Alt
+    reg         walking;
 
-    wire [63:0] pending_add = new_report ? (held & ~prev) : 64'd0;
-
-    reg [5:0] first_idx;
-    integer i;
+    reg [6:0] slot_m;      // index of the key in the current slot (bit 6 = assigned)
     always @(*) begin
-        first_idx = 6'd0;
-        for (i = 63; i >= 0; i = i - 1)
-            if (pending[i]) first_idx = i;
+        case (slot)
+            3'd0:    slot_m = usage_to_index(rep[31:24]);
+            3'd1:    slot_m = usage_to_index(rep[23:16]);
+            3'd2:    slot_m = usage_to_index(rep[15:8]);
+            3'd3:    slot_m = usage_to_index(rep[7:0]);
+            3'd4:    slot_m = {rep[37], 6'd61};   // Right Shift (modifier bit 5)
+            default: slot_m = {rep[34], 6'd62};   // Left Alt    (modifier bit 2)
+        endcase
     end
+    wire push_req = walking && slot_m[6] && fresh[slot_m[5:0]];
 
-    wire take = (!key_valid || pop) && (pending != 64'd0);
+    localparam FIFO_BITS = 4;                 // 16 keys
+    reg [5:0]           fifo [0:(1 << FIFO_BITS) - 1];
+    reg [FIFO_BITS:0]   wr_ptr, rd_ptr;
+    wire fifo_empty = (wr_ptr == rd_ptr);
+    wire fifo_full  = (wr_ptr - rd_ptr) == (1 << FIFO_BITS);
+    wire push = push_req && !fifo_full;       // a 17th unread key is dropped
+    wire take = (!key_valid || pop) && !fifo_empty;
+
+    always @(posedge clk) begin
+        if (push)
+            fifo[wr_ptr[FIFO_BITS-1:0]] <= slot_m[5:0];
+    end
 
     always @(posedge clk) begin
         if (!rst_n) begin
             prev      <= 64'd0;
-            pending   <= 64'd0;
+            fresh     <= 64'd0;
+            rep       <= 40'd0;
+            slot      <= 3'd0;
+            walking   <= 1'b0;
+            wr_ptr    <= {(FIFO_BITS+1){1'b0}};
+            rd_ptr    <= {(FIFO_BITS+1){1'b0}};
             key_valid <= 1'b0;
             key_index <= 6'd0;
         end else begin
-            if (!connected)      prev <= 64'd0;
-            else if (new_report) prev <= held;
+            if (!connected) begin
+                prev    <= 64'd0;
+                walking <= 1'b0;
+            end else if (new_report) begin
+                // Reports are at least a millisecond apart, so the walk of
+                // the previous one (6 clocks) has long finished.
+                prev    <= held;
+                fresh   <= held & ~prev;
+                rep     <= snap;
+                slot    <= 3'd0;
+                walking <= 1'b1;
+            end else if (walking) begin
+                if (push_req)
+                    fresh[slot_m[5:0]] <= 1'b0;   // a key in two slots is queued once
+                slot <= slot + 3'd1;
+                if (slot == 3'd5)
+                    walking <= 1'b0;
+            end
+
+            if (push)
+                wr_ptr <= wr_ptr + 1'b1;
 
             if (take) begin
                 key_valid <= 1'b1;
-                key_index <= first_idx;
-                pending   <= (pending & ~(64'd1 << first_idx)) | pending_add;
-            end else begin
-                if (pop) key_valid <= 1'b0;
-                pending <= pending | pending_add;
+                key_index <= fifo[rd_ptr[FIFO_BITS-1:0]];
+                rd_ptr    <= rd_ptr + 1'b1;
+            end else if (pop) begin
+                key_valid <= 1'b0;
             end
         end
     end

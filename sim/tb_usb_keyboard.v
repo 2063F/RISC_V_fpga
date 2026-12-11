@@ -4,7 +4,8 @@
 // =============================================================================
 // usb_hid_host の出力 (12MHz 側) を直接与えて、64個のキーそれぞれが
 // a1, b1, ..., h1, a2, ..., h8 (番号 0..63) のイベントになること、押しっぱなしで連打に
-// ならないこと、割り当ての無いキーやロールオーバーエラーを無視することを確かめる。
+// ならないこと、割り当ての無いキーやロールオーバーエラーを無視すること、
+// CPU が読まない間に押されたキーが押した順に出てくることを確かめる。
 //
 //   iverilog -o sim/tb_usb_keyboard.out sim/tb_usb_keyboard.v src/usb_keyboard.v
 //   vvp sim/tb_usb_keyboard.out
@@ -146,15 +147,49 @@ module tb_usb_keyboard;
         expect_none("rollover error ignored");
         send_report(0, 0, 0, 0, 0);
 
-        // 5) 同時に押された2キーは番号順に2つのイベント、CPU が読まなくても溜まる
+        // 5) 同時に押された2キーはレポートの並び順 (押した順) に2つのイベント、
+        //    CPU が読まなくても溜まる
         send_report(0, 8'h1D, 8'h3A, 0, 0);   // Z (50) と F1 (0)
         send_report(0, 0, 0, 0, 0);
         send_report(8'h04, 0, 0, 0, 0);       // 左Alt (62)
         send_report(0, 0, 0, 0, 0);
-        expect_event(0);
         expect_event(50);
+        expect_event(0);
         expect_event(62);
         expect_none("queue drained");
+
+        // 5b) CPU が忙しい間に打った "d3" "c4" は番号順でなく押した順に出る
+        send_report(0, 8'h07, 0, 0, 0);       // D (40)
+        send_report(0, 0, 0, 0, 0);
+        send_report(0, 8'h20, 0, 0, 0);       // 3 (14)
+        send_report(0, 0, 0, 0, 0);
+        send_report(0, 8'h06, 0, 0, 0);       // C (52)
+        send_report(0, 0, 0, 0, 0);
+        send_report(0, 8'h21, 0, 0, 0);       // 4 (15)
+        send_report(0, 0, 0, 0, 0);
+        expect_event(40);
+        expect_event(14);
+        expect_event(52);
+        expect_event(15);
+        expect_none("typed squares in order");
+
+        // 5c) 同じキーを2回押せば (間に離せば) 2回とも溜まる
+        send_report(0, 8'h07, 0, 0, 0);       // D
+        send_report(0, 0, 0, 0, 0);
+        send_report(0, 8'h07, 0, 0, 0);       // D
+        send_report(0, 0, 0, 0, 0);
+        expect_event(40);
+        expect_event(40);
+        expect_none("repeated key queued twice");
+
+        // 5d) 17個 (出力レジスタ1 + FIFO 16) まで溜まり、それを超えた分は捨てる
+        for (i = 0; i < 18; i = i + 1) begin
+            press_only(usage[i]);
+            send_report(0, 0, 0, 0, 0);
+        end
+        for (i = 0; i < 17; i = i + 1)
+            expect_event(i);
+        expect_none("18th key dropped");
 
         // 6) キーボードが外れたら押下状態を忘れる (付け直して押せば反応する)
         send_report(0, 8'h8B, 0, 0, 0);       // 無変換 (63)
