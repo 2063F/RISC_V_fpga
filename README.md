@@ -22,7 +22,7 @@ RV32IM 命令セットを段階的に実装し、シングルサイクルCPU か
 - 命令ROM・データRAM を BSRAM に配置 (ロード時1サイクルストール)
 - マシンモードの CSR (Zicsr)・例外・割り込み (タイマ / ソフトウェア / UART受信) を実装
   ([詳細](#csr例外割り込み))
-- `sim/` の全テストベンチ (35本) と公式テスト riscv-arch-test (89本) がパスする状態
+- `sim/` の全テストベンチ (36本) と公式テスト riscv-arch-test (89本) がパスする状態
 - Tang Primer 25K で合成・配置配線が通り、2 ハート + VGA・USB キーボードを含む全体で
   50 MHz 制約を満たす (最大 50.492 MHz。[実測値](#実測値-2026-11-28-fpga_topv--othellohex-で合成))
 - **実機 (Tang Primer 25K) で動作確認済み**
@@ -270,7 +270,7 @@ VGA (640x480, `src/vga_board.v`) には、盤面の上に置ける場所 (黄色
 UART の盤面は、色の呼び方が赤・緑なら R・G (置ける場所は 〇)、黒・白なら ●・○ (置ける場所は △) で
 表示します。●○△ は日本語設定の Tera Term などで全角幅になる記号で、半角幅で表示される端末では
 マス目がずれます (Tera Term では Ambiguous width (曖昧幅) を 2 にします)。
-対局の前に毎回メニューが出ます (マトリクスのキー 1-10、USB キーボードの F1-F10 か数字キー 1-9・0)。
+対局の前に毎回メニューが出ます (マトリクスのキー 1-12、USB キーボードの F1-F12 か数字キー 1-9・0)。
 
 | キー | 内容 |
 |:--|:--|
@@ -279,8 +279,10 @@ UART の盤面は、色の呼び方が赤・緑なら R・G (置ける場所は 
 | 8 | AI 対戦で先手 / 後手を切り替え |
 | 9 | 色の呼び方を 赤・緑 / 黒・白 で切り替え (UART と VGA の表示。LED マトリクスの色は変わらない) |
 | 10 | レベル 5・6 の 1 手の持ち時間を 1 / 3 / 10 / 30 / 50 秒で切り替え (リセット後は 3 秒) |
+| 11 | PC と UART で対戦 (RUP。[下記](#pc-と-uart-で対戦-rup-v02)) |
+| 12 | PC と対戦するときのレベルを 1-6 で切り替え (リセット後は 5 Expert) |
 
-8-10 は切り替えてメニューを出し直します。それ以外のキーは表示中の設定で始めます。先手は常に赤 (黒) です。
+8-10・12 は切り替えてメニューを出し直します。それ以外のキーは表示中の設定で始めます。先手は常に赤 (黒) です。
 AI 対戦の勝敗はレベルごとに集計され、リセットしても電源を切るまで残ります。
 
 レベル 5・6 は持ち時間制です (`find_best_move_timed`)。深さ 1, 2, 3, ... と読み進め (反復深化)、
@@ -302,6 +304,61 @@ AI 対戦の勝敗はレベルごとに集計され、リセットしても電�
 | 探索 1 ノード | 約 39,000 | 約 4,400 (約 8.8 倍) |
 
 選ぶ手は `double` 版と 1 万局面で 100% 一致し、強さは変わりません。
+
+#### PC と UART で対戦 (RUP v0.2)
+
+自作 CPU 向けのリバーシ UART プロトコル
+[Reversi UART Protocol (RUP) ドラフト v0.2](https://github.com/tommie-jp/reversi-uart-protocol)
+に対応しています (`rup.c` / `rup.h`)。PC の対局プログラム (tommieChat の Web Serial、
+`tools/rup_test.py` など) が相手の手を送り、AI が自分の手を返します。
+
+- 115200 bps、8N1、フロー制御なし。行末は CR LF だけです
+- メニューでキー 11 を押すか、メニューの表示中に PC から `SB` / `SW` (または `BO`) が届くと
+  PC 対戦モードになります。このモードでは UART にプロトコルの行しか出さず、盤面は VGA と
+  LED マトリクスに出ます。AI はキー 12 のレベル (リセット後は 5 Expert) とキー 10 の持ち時間で打ちます
+- 終局 (`EB` / `EW` / `ED`) のあとは次の `SB` / `SW` を待ちます。対局していないときに
+  キーを押すとメニューに戻ります。PC 対戦の勝敗は成績に数えません
+- `PI` / `VE` / `CA` には、メニューや人との対局中、AI の思考中も含めていつでもすぐ答えます
+
+| 受信 | 応答・動作 |
+|:--|:--|
+| `PI` / `VE` / `CA` | `+PI` / `+VE02RV32-Tang25K` / `+CA SB SW MO PA BO EB EW ED PI VE CA` |
+| `SB` / `SW` | 新しい対局。AI は黒 (`SB`、すぐ `MOxx` か `PA` を返す) / 白 (`SW`) |
+| `MOxx` | PC の手。AI が `MOxx` か、置ける所がなければ `PA` を返す |
+| `PA` | PC のパス。AI が手を返す |
+| `BO` + 64 文字 | 対局していないときだけ。次の `SB` / `SW` をその局面から始める |
+| `EB` / `EW` / `ED` | 終局 (PC の判定)。待機に戻る |
+| 空行、`X` で始まる行 | 何も返さず捨てる (拡張コマンドは無し) |
+
+規則に合わない行には `-NN` を 1 回返し、次の行から普通に受けます: `-01` 未知のコマンド、
+`-02` 小文字のコマンド、`-03` CR LF でない行末、`-04` `MO` の座標の書式違反、`-07` 使えない
+バイト、`-00` 引数や長さの違反など。状態に合わない行は次のように扱います (仕様では未確定か任意の部分)。
+
+- 相手の手番でないときの `MO` / `PA`、対局中の `BO`: `-06` を返して捨てる
+- 盤面上で合法でない `MO`: `-05` を返して捨てる (盤面は変えない)
+- 対局中の `SB` / `SW`: 今の対局を捨てて新しい対局を始める (PC が再起動した場合など)
+- 合法手がある PC の `PA`: 審判は PC なので、そのまま受け入れる
+- 双方とも置けない局面で AI の番になったとき (PC が最後の手を打ったとき): `PA` は送らず、PC の `EB` / `EW` / `ED` を待つ
+
+受信は UART 受信割り込み (hart 0) で 1 バイトずつ取り込み、行に組み立てます
+(`uart_rx.v` は 1 バイトしか溜められないため)。送信を待つ間も受信を取り込むので、
+長い行を送っている最中や AI の思考中に届いた行も落としません。AI の思考中に届いた
+`PI` / `VE` / `CA` には、割り込みの中ですぐ答えます (PC は `+PI` を 1 秒待ちます)。
+割り込みの応答と `MOxx` などの送信は、どちらも割り込みを止めて 1 行ずつ送るので、行の途中に
+ほかの行が混ざることはありません。
+
+PC の対局プログラムは既定で着手を 30 秒待ちます。持ち時間を 30 秒・50 秒にすると
+越えることがあるので、PC 側の着手タイムアウトも延ばしてください。
+
+`sim/tb_othello_rup.v` がシミュレーションで確かめます (問い合わせとエラー応答、`SB` からの初手、
+`BO` で作った局面での唯一の応手・パス、思考中の `PI`)。実機では `tools/rup_test.py`
+(pyserial) が PC 役になり、ランダムな合法手で対局しながら AI の手の合法性と、思考中の
+`+PI` が 1 秒以内に返ることを確かめます。
+
+```bash
+pip install pyserial
+python tools/rup_test.py COM5 --games 4            # Linux なら /dev/ttyUSB1 など
+```
 
 #### PC 版 (`othello_ai_c/othello_AI/othello.exe`)
 
@@ -406,7 +463,7 @@ RISC_V_fpga/
 │   ├── vga_board.v           # VGA 640x480: オセロ盤 + 80x30 字のテキスト (vga_font.hex)
 │   ├── blinky.v              # LED点滅テスト (Phase 1)
 │   └── uart_*.s / uart_*.hex # 手書きアセンブリのテストプログラム
-├── sim/                      # テストベンチ (35本, tb_*.v)
+├── sim/                      # テストベンチ (36本, tb_*.v)
 │   ├── trap_test.S / .hex    # tb_trap.v 用の CSR・例外・割り込み自己検査プログラム
 │   ├── amo_test.S / .hex     # tb_amo.v 用のアトミック命令自己検査プログラム
 │   └── arch_test/            # 公式テスト riscv-arch-test の実行環境 (下記)
@@ -415,7 +472,7 @@ RISC_V_fpga/
 │   ├── csr.h                 # CSR アクセス・トラップ定数・タイマ操作
 │   ├── mp.h                  # 2 つ目のハートの起動・停止
 │   ├── multicore_demo.c      # 2 ハートのデモ
-│   ├── othello_embedded/     # オセロ AI (8x8 キー・USB キーボード・UART。探索は 2 ハート)
+│   ├── othello_embedded/     # オセロ AI (8x8 キー・USB キーボード・UART。探索は 2 ハート。RUP で PC と対戦)
 │   ├── loop55.c / loop55.S   # 1+2+...+10 = 55 を LED で確認
 │   ├── button_led.c          # ボタンで LED を切り替え
 │   ├── uart_echo_c.c         # UART エコー
@@ -429,6 +486,7 @@ RISC_V_fpga/
 │   ├── assemble_uart_*.py    # src/uart_*.hex を生成する手動アセンブラ
 │   ├── install_riscv_toolchain.ps1 # ツールチェーン検出・導入案内
 │   ├── program.ps1           # 実機書き込み (SRAM / SPIフラッシュ)
+│   ├── rup_test.py           # RUP v0.2 の PC 役 (pyserial)。オセロ AI と対局して確認
 │   └── uart_monitor.ps1      # UART 受信・対話モニタ
 ├── constraints/              # FPGA制約ファイル
 │   ├── tang_primer_25k.cst   # ピン制約
@@ -654,7 +712,8 @@ python tools/bin2hex.py examples/multicore_demo.bin > examples/multicore_demo.he
 riscv64-unknown-elf-gcc -march=rv32imac_zicsr -mabi=ilp32 -O2 -nostdlib -nostartfiles -I examples -T tools/link_mp.ld \
   -Wl,--defsym=__hart_stack_size=0x3000 tools/crt0.S \
   examples/othello_embedded/main.c examples/othello_embedded/othello.c \
-  examples/othello_embedded/evaluate.c examples/othello_embedded/search.c -lgcc \
+  examples/othello_embedded/evaluate.c examples/othello_embedded/search.c \
+  examples/othello_embedded/rup.c -lgcc \
   -o examples/othello_embedded/othello.elf
 riscv64-unknown-elf-objcopy -O binary examples/othello_embedded/othello.elf examples/othello_embedded/othello.bin
 python tools/bin2hex.py examples/othello_embedded/othello.bin > examples/othello_embedded/othello.hex

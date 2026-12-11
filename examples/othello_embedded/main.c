@@ -35,6 +35,14 @@
 //   6 Expert, 1 hart - the same on hart 0 alone, to compare the depth reached.
 // After reset: level 1, you move first, Red / Green, 3 s per move.
 //
+// A PC can play the AI over the UART with the Reversi UART Protocol (RUP
+// draft v0.2, rup.c): menu key 11, or a PC sending SB / SW while the menu is
+// up. In this PC mode the UART carries protocol lines only; the game is shown
+// on the VGA and the LED matrix. The AI plays at the level of menu key 12
+// (5 Expert after reset) with the time per move of key 10. After the game
+// (EB / EW / ED from the PC) it waits for the next SB / SW; a key press then
+// goes back to the menu.
+//
 // Hart 1 runs search_hart_main() and takes part in the searches of levels 4
 // and 5: the two harts share out the moves (see search.c). With the same time
 // level 5 gets further than level 6; each AI move prints the depth it
@@ -45,7 +53,7 @@
 //   riscv64-unknown-elf-gcc -march=rv32imac_zicsr -mabi=ilp32 -O2 -nostdlib
 //     -nostartfiles -I examples -T tools/link_mp.ld
 //     -Wl,--defsym=__hart_stack_size=0x3000 tools/crt0.S
-//     examples/othello_embedded/{main,othello,evaluate,search}.c -lgcc
+//     examples/othello_embedded/{main,othello,evaluate,search,rup}.c -lgcc
 //     -o examples/othello_embedded/othello.elf
 // =============================================================================
 #include "othello.h"
@@ -55,6 +63,7 @@
 #include "csr.h"
 #include "mp.h"
 #include "vga.h"
+#include "rup.h"
 #include <stdint.h>
 
 #define MMIO_KBD_ROW (*(volatile uint32_t *)0x80000028u)
@@ -124,6 +133,12 @@ static int level = 0;         // index into levels[]; level 1 after reset
 static int two_players = 0;   // 1: two people, no AI
 static int human_black = 1;   // against the AI: 1 = you move first (Black)
 static int black_white = 0;   // 0: sides called Red / Green, 1: Black / White
+
+// PC mode (RUP, menu key 11): the level the AI plays the PC at (menu key 12),
+// and while a PC game is on, which side the AI has
+static int rup_level = 4;     // 5 Expert after reset
+static int rup_active = 0;    // 1: in PC mode
+static int rup_cpu_black = 1; // in PC mode: 1 = the AI is Black
 
 static const char *side_name(int is_black)
 {
@@ -262,12 +277,16 @@ static int usb_digit_row(int idx)
 // a matrix key number, or a USB key index + 1 (*from_usb tells which).
 // Used for turn input so a held key isn't read twice.
 // The number of polls until the press feeds the random number generator.
-static int wait_key_press(int *from_usb)
+// With stop_on_rup it also returns 0 as soon as a PC sends a game line (RUP);
+// the line stays queued.
+static int wait_key_press(int *from_usb, int stop_on_rup)
 {
     uint32_t spins = 0;
     uint32_t prev = keyboard_scan_debounced();
     for (;;) {
         spins++;
+        if (stop_on_rup && rup_pending())
+            return 0;
         uint32_t usb = usb_key_take();
         if (usb != 0u) {
             rng_mix(spins ^ (usb << 24));
@@ -445,7 +464,9 @@ static void screen_counts(Bitboard black, Bitboard white, int to_move_black, int
         l_clear();
         l_str(to_move ? ">" : " ");
         l_str(side_name(side));
-        if (!two_players)
+        if (rup_active)
+            l_str(side == rup_cpu_black ? " AI" : " PC");
+        else if (!two_players)
             l_str(side == human_black ? " You" : " AI");
         vga_blank(0, row, 12);
         vga_puts(0, row, line, to_move ? VGA_YELLOW : 0);
@@ -471,7 +492,7 @@ static void screen_last_move(int is_black, int sq, const SearchResult *ai, uint3
     l_str(" ");
     l_str(buf);
     vga_puts(68, 4, line, 0);
-    if (ai && ai->depth_reached > 0 && levels[level].depth != 0) {
+    if (ai && ai->depth_reached > 0 && levels[rup_active ? rup_level : level].depth != 0) {
         l_clear();
         l_str("depth ");
         l_int(ai->depth_reached);
@@ -562,21 +583,25 @@ static void screen_new_game(void)
         vga_putc(10, (44 + 56 * i) / 16, (char)('1' + i), 0);
     }
     // The game, in the left panel under the disc counts
-    if (two_players) {
+    if (two_players && !rup_active) {
         panel_text(10, "Two players");
     } else {
+        int lv = rup_active ? rup_level : level;
         l_clear();
         l_str("Level ");
-        l_int(level + 1);
+        l_int(lv + 1);
         vga_puts(0, 10, line, 0);
-        int row = panel_text(11, levels[level].name + 2);   // the name without "N "
-        if (levels[level].depth == TIMED) {
+        int row = panel_text(11, levels[lv].name + 2);      // the name without "N "
+        if (levels[lv].depth == TIMED) {
             l_clear();
             l_int(think_choices[think_idx]);
             l_str(" s/move");
-            vga_puts(0, row, line, 0);
+            vga_puts(0, row++, line, 0);
         }
-        screen_stats();
+        if (rup_active)
+            panel_text(row + 1, "PC over UART (RUP)");
+        else
+            screen_stats();
     }
 }
 
@@ -598,10 +623,12 @@ static int menu_number(int key, int from_usb)
 }
 
 // The menu before every game. Keys 1-7 choose the game and start it, 8 to 10
-// change a setting and show the menu again, any other key starts the game
-// as shown.
-static void setup_game(void)
+// and 12 change a setting and show the menu again, any other key starts the
+// game as shown. Returns 1 for PC mode (key 11, or a PC sending SB / SW and
+// the like over the UART), else 0.
+static int setup_game(void)
 {
+    rup_flush();                // lines that came during the last game are stale
     for (;;) {
         // The same lines on the UART and, as a full screen of text, the VGA
         vga_show_board(0, 0);
@@ -634,6 +661,13 @@ static void setup_game(void)
         l_int(think_choices[think_idx]);
         l_str(" s");
         l_say(14, row++, 0);
+        l_clear();
+        l_str(" 11  PC over UART (RUP)");
+        l_say(14, row++, 0);
+        l_clear();
+        l_str(" 12  Level against the PC: ");
+        l_str(levels[rup_level].name);
+        l_say(14, row++, 0);
         row++;
         l_clear();
         l_str("(other keys: ");
@@ -646,12 +680,15 @@ static void setup_game(void)
         }
         l_say(14, row++, VGA_YELLOW);
         l_clear();
-        l_str("Keys 1-10 on the matrix, F1-F10 or 1-9 and 0 on a USB keyboard.");
+        l_str("Keys 1-12 on the matrix, F1-F12 or 1-9 and 0 on a USB keyboard.");
         l_say(8, 26, 0);
 
         int from_usb;
         usb_key_flush();
-        int n = menu_number(wait_key_press(&from_usb), from_usb);
+        int key = wait_key_press(&from_usb, 1);
+        if (key == 0)
+            return 1;               // a PC sent SB / SW etc.: PC mode
+        int n = menu_number(key, from_usb);
         if (n >= 1 && n <= LEVEL_COUNT) {
             level = n - 1;
             two_players = 0;
@@ -666,6 +703,11 @@ static void setup_game(void)
         } else if (n == 10) {
             think_idx = (think_idx + 1) % THINK_CHOICES;
             continue;
+        } else if (n == 11) {
+            return 1;
+        } else if (n == 12) {
+            rup_level = (rup_level + 1) % LEVEL_COUNT;
+            continue;
         }
         break;
     }
@@ -675,6 +717,7 @@ static void setup_game(void)
     else
         printf("vs AI, level %s. You are %s and move %s.\n", levels[level].name,
                side_name(human_black), human_black ? "first" : "second");
+    return 0;
 }
 
 // Reads the player's move and returns a legal square. Matrix keyboard: one
@@ -687,7 +730,7 @@ static int read_move(Bitboard moves)
     usb_key_flush();
     for (;;) {
         int from_usb;
-        int key = wait_key_press(&from_usb);
+        int key = wait_key_press(&from_usb, 0);
         int sq;
 
         if (!from_usb) {
@@ -732,6 +775,230 @@ static int read_move(Bitboard moves)
     }
 }
 
+// The AI's move at level lv (index into levels[]) for the side to move;
+// *ms is how long it took.
+static SearchResult ai_think(Bitboard black, Bitboard white, int is_black, int lv_idx,
+                             uint32_t *ms)
+{
+    const LevelDef *lv = &levels[lv_idx];
+    uint32_t t0 = (uint32_t)timer_now();     // microseconds
+    SearchResult res;
+    if (lv->depth == 0)
+        res = find_weak_move(black, white, is_black, lv->pick, rng_next());
+    else if (lv->depth == TIMED)
+        res = find_best_move_timed(black, white, is_black,
+                                   (uint32_t)think_choices[think_idx] * 1000000u,
+                                   MAX_SEARCH_DEPTH, lv->harts);
+    else
+        res = find_best_move(black, white, is_black, lv->depth, lv->harts);
+    *ms = ((uint32_t)timer_now() - t0) / 1000u;
+    return res;
+}
+
+// -----------------------------------------------------------------------------
+// PC mode: the AI against a PC over the UART (RUP, see rup.h)
+// -----------------------------------------------------------------------------
+// The UART carries protocol lines only, so everything here goes to the VGA
+// and the LED matrix. The states are those of the spec (section 11): waiting
+// for SB / SW, the AI to move, and waiting for the PC's move. A key press
+// while no game is on goes back to the menu.
+//
+// Lines that don't fit the state: SB / SW during a game start a new game
+// (the PC decides; it may have been restarted), MO / PA when it isn't the
+// PC's turn and BO during a game are answered with -06 and dropped, an
+// illegal MO with -05. EB / EW / ED end the game; with no game on they are
+// dropped. A PA from the PC is taken as it is, even if it had a move: the PC
+// is the referee.
+enum { RUP_IDLE, RUP_MY_TURN, RUP_WAIT_OPP };
+
+// A key press (matrix or USB) since the last call, without waiting
+static int key_pressed(void)
+{
+    static uint32_t prev = 0xFFu;   // a key down when PC mode starts is not a press
+    if (usb_key_take() != 0u)
+        return 1;
+    uint32_t key = keyboard_scan_debounced();
+    int pressed = key != 0u && prev == 0u;
+    prev = key;
+    return pressed;
+}
+
+static void rup_status(const char *s)
+{
+    l_clear();
+    l_str(s);
+    screen_status(VGA_YELLOW);
+}
+
+static void rup_show(Bitboard black, Bitboard white, int to_move_black, int game_over)
+{
+    update_led_matrix(black, white);
+    screen_counts(black, white, to_move_black, game_over);
+}
+
+// The side note on the right panel (row 10): "<side> passed" and the like
+static void rup_note(int is_black, const char *s)
+{
+    vga_blank(68, 10, 12);
+    l_clear();
+    l_str(side_name(is_black));
+    l_str(s);
+    vga_puts(68, 10, line, VGA_YELLOW);
+}
+
+static void rup_session(void)
+{
+    static const char wait_game[] = "PC mode (RUP): waiting for SB / SW from the PC."
+                                    " Any key: back to the menu.";
+    Bitboard black = INIT_BLACK, white = INIT_WHITE;
+    Bitboard bo_black = 0, bo_white = 0;
+    int have_bo = 0;            // a BO came: the next game starts from that board
+    int state = RUP_IDLE;
+
+    rup_active = 1;
+    rup_cpu_black = 1;
+    screen_new_game();
+    rup_show(black, white, 1, 1);
+    rup_status(wait_game);
+    usb_key_flush();
+    (void)key_pressed();
+
+    for (;;) {
+        if (state == RUP_MY_TURN) {
+            int me = rup_cpu_black;
+            Bitboard P = me ? black : white;
+            Bitboard O = me ? white : black;
+            if (get_moves(P, O) == 0) {
+                if (get_moves(O, P) == 0) {
+                    // Neither side can move: the game is over, and the PC
+                    // says so with EB / EW / ED. A PA here would come after
+                    // the end.
+                    state = RUP_WAIT_OPP;
+                    rup_show(black, white, me, 1);
+                    rup_status("No moves left: waiting for EB / EW / ED from the PC.");
+                    continue;
+                }
+                rup_send("PA");
+                rup_note(me, " passed");
+            } else {
+                rup_status("AI is thinking...");
+                uint32_t ms;
+                SearchResult res = ai_think(black, white, me, rup_level, &ms);
+                Bitboard newP, newO;
+                apply_move(P, O, res.square, &newP, &newO);
+                black = me ? newP : newO;
+                white = me ? newO : newP;
+                char mo[5] = { 'M', 'O', 0, 0, 0 };
+                square_to_str(res.square, mo + 2);
+                rup_send(mo);
+                vga_blank(68, 10, 12);
+                screen_last_move(me, res.square, &res, ms);
+            }
+            state = RUP_WAIT_OPP;
+            rup_show(black, white, !me, 0);
+            rup_status("Waiting for the PC's move.");
+            continue;
+        }
+
+        RupEvent ev;
+        if (!rup_poll(&ev)) {
+            if (key_pressed() && state == RUP_IDLE)
+                break;
+            continue;
+        }
+
+        switch (ev.type) {
+        case RUP_EV_SB:
+        case RUP_EV_SW:
+            if (have_bo) {
+                black = bo_black;
+                white = bo_white;
+                have_bo = 0;
+            } else {
+                black = INIT_BLACK;
+                white = INIT_WHITE;
+            }
+            rup_cpu_black = ev.type == RUP_EV_SB;
+            screen_new_game();
+            if (rup_cpu_black) {
+                state = RUP_MY_TURN;
+                rup_show(black, white, 1, 0);
+            } else {
+                state = RUP_WAIT_OPP;
+                rup_show(black, white, 1, 0);
+                rup_status("Waiting for the PC's move.");
+            }
+            break;
+
+        case RUP_EV_MO: {
+            if (state != RUP_WAIT_OPP) {
+                rup_send("-06");
+                break;
+            }
+            int pc = !rup_cpu_black;
+            Bitboard P = pc ? black : white;
+            Bitboard O = pc ? white : black;
+            if (!(get_moves(P, O) & (1ULL << (unsigned)ev.sq))) {
+                rup_send("-05");
+                break;
+            }
+            Bitboard newP, newO;
+            apply_move(P, O, ev.sq, &newP, &newO);
+            black = pc ? newP : newO;
+            white = pc ? newO : newP;
+            vga_blank(68, 10, 12);
+            screen_last_move(pc, ev.sq, 0, 0);
+            state = RUP_MY_TURN;
+            rup_show(black, white, !pc, 0);
+            break;
+        }
+
+        case RUP_EV_PA:
+            if (state != RUP_WAIT_OPP) {
+                rup_send("-06");
+                break;
+            }
+            rup_note(!rup_cpu_black, " passed");
+            state = RUP_MY_TURN;
+            break;
+
+        case RUP_EV_BO:
+            if (state != RUP_IDLE) {
+                rup_send("-06");
+                break;
+            }
+            rup_bo_board(&bo_black, &bo_white);
+            have_bo = 1;
+            black = bo_black;
+            white = bo_white;
+            vga_last_move(-1);
+            rup_show(black, white, 1, 1);
+            break;
+
+        default: {              // EB / EW / ED: the PC's verdict
+            if (state == RUP_IDLE)
+                break;
+            state = RUP_IDLE;
+            rup_show(black, white, 0, 1);
+            l_clear();
+            l_str("Game over: ");
+            if (ev.type == RUP_EV_ED) {
+                l_str("draw.");
+            } else {
+                int winner_black = ev.type == RUP_EV_EB;
+                l_str(side_name(winner_black));
+                l_str(winner_black == rup_cpu_black ? " (AI) wins." : " (PC) wins.");
+            }
+            l_str("  Waiting for SB / SW. Any key: menu.");
+            screen_status(VGA_YELLOW);
+            break;
+        }
+        }
+    }
+
+    rup_active = 0;
+}
+
 // Hart 1: helps hart 0 with every search (search.c).
 void hart_main(unsigned int hartid)
 {
@@ -742,12 +1009,16 @@ void hart_main(unsigned int hartid)
 int main(void)
 {
     hart_start(1);
+    rup_init();
     stats_init();
     uart_print("Othello AI (8x8 matrix keyboard edition)\n");
     uart_print("Press a key (1-64) or type a square like d3 to place a stone.\n");
 
     for (;;) {
-        setup_game();
+        if (setup_game()) {
+            rup_session();
+            continue;
+        }
         screen_new_game();
         Bitboard black = INIT_BLACK;
         Bitboard white = INIT_WHITE;
@@ -813,18 +1084,8 @@ int main(void)
                 l_str(") is thinking...");
                 l_say(0, -1, 0);
                 screen_status(0);
-                const LevelDef *lv = &levels[level];
-                uint32_t t0 = (uint32_t)timer_now();     // microseconds
-                SearchResult res;
-                if (lv->depth == 0)
-                    res = find_weak_move(black, white, current_is_black, lv->pick, rng_next());
-                else if (lv->depth == TIMED)
-                    res = find_best_move_timed(black, white, current_is_black,
-                                               (uint32_t)think_choices[think_idx] * 1000000u,
-                                               MAX_SEARCH_DEPTH, lv->harts);
-                else
-                    res = find_best_move(black, white, current_is_black, lv->depth, lv->harts);
-                uint32_t ms = ((uint32_t)timer_now() - t0) / 1000u;
+                uint32_t ms;
+                SearchResult res = ai_think(black, white, current_is_black, level, &ms);
                 if (res.square >= 0) {
                     Bitboard newP, newO;
                     apply_move(P, O, res.square, &newP, &newO);
@@ -873,7 +1134,7 @@ int main(void)
         screen_status(VGA_YELLOW);
         int from_usb;
         usb_key_flush();
-        wait_key_press(&from_usb);
+        wait_key_press(&from_usb, 0);
     }
 
     return 0;
