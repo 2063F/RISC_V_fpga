@@ -809,11 +809,23 @@ static SearchResult ai_think(Bitboard black, Bitboard white, int is_black, int l
 //
 // Lines that don't fit the state: SB / SW during a game start a new game
 // (the PC decides; it may have been restarted), MO / PA when it isn't the
-// PC's turn and BO during a game are answered with -06 and dropped, an
-// illegal MO with -05. EB / EW / ED end the game; with no game on they are
-// dropped. A PA from the PC is taken as it is, even if it had a move: the PC
-// is the referee.
+// PC's turn are answered with -06 and dropped. EB / EW / ED end the game;
+// with no game on they are dropped. A PA from the PC is taken as it is, even
+// if it had a move: the PC is the referee.
+//
+// BO is taken in any state as the board of the next SB / SW: a PC that
+// rejoins a game half way (tommieChat after a page reload) sends BO and then
+// SB / SW, maybe while this side is still in the middle of the old game. Any
+// other game line in between drops it.
+//
+// The boards apart (spec 13.1): a MO that is not a legal move here is
+// answered with RS (request sync). The PC sends its board with BO, which
+// replaces this side's board at once, and then the MO again. The PC's board
+// may already hold that move (tommieChat sends the board as it is now): if
+// the square already has the PC's stone, the move is taken as played. After
+// RUP_RS_MAX RSs in a row that don't help, an illegal MO gets -05 instead.
 enum { RUP_IDLE, RUP_MY_TURN, RUP_WAIT_OPP };
+#define RUP_RS_MAX 3
 
 // A key press (matrix or USB) since the last call, without waiting
 static int key_pressed(void)
@@ -857,6 +869,9 @@ static void rup_session(void)
     Bitboard black = INIT_BLACK, white = INIT_WHITE;
     Bitboard bo_black = 0, bo_white = 0;
     int have_bo = 0;            // a BO came: the next game starts from that board
+    int rs_wait = 0;            // RS sent: the next BO replaces the board now
+    int rs_synced = 0;          // the board came with BO after an RS
+    int rs_count = 0;           // RSs in a row
     int state = RUP_IDLE;
 
     rup_active = 1;
@@ -910,6 +925,9 @@ static void rup_session(void)
                 break;
             continue;
         }
+        // A BO counts for the next SB / SW only if one comes straight after it
+        if (ev.type != RUP_EV_SB && ev.type != RUP_EV_SW && ev.type != RUP_EV_BO)
+            have_bo = 0;
 
         switch (ev.type) {
         case RUP_EV_SB:
@@ -923,6 +941,7 @@ static void rup_session(void)
                 white = INIT_WHITE;
             }
             rup_cpu_black = ev.type == RUP_EV_SB;
+            rs_wait = rs_synced = rs_count = 0;
             screen_new_game();
             if (rup_cpu_black) {
                 state = RUP_MY_TURN;
@@ -942,14 +961,26 @@ static void rup_session(void)
             int pc = !rup_cpu_black;
             Bitboard P = pc ? black : white;
             Bitboard O = pc ? white : black;
-            if (!(get_moves(P, O) & (1ULL << (unsigned)ev.sq))) {
-                rup_send("-05");
+            Bitboard bit = 1ULL << (unsigned)ev.sq;
+            if (get_moves(P, O) & bit) {
+                Bitboard newP, newO;
+                apply_move(P, O, ev.sq, &newP, &newO);
+                black = pc ? newP : newO;
+                white = pc ? newO : newP;
+            } else if (!(rs_synced && (P & bit))) {
+                // Not a move here, and not one the BO after our RS already
+                // holds: the boards are apart
+                if (rs_count < RUP_RS_MAX) {
+                    rup_send("RS");
+                    rs_count++;
+                    rs_wait = 1;
+                } else {
+                    rup_send("-05");
+                }
+                rs_synced = 0;
                 break;
             }
-            Bitboard newP, newO;
-            apply_move(P, O, ev.sq, &newP, &newO);
-            black = pc ? newP : newO;
-            white = pc ? newO : newP;
+            rs_wait = rs_synced = rs_count = 0;
             vga_blank(68, 10, 12);
             screen_last_move(pc, ev.sq, 0, 0);
             state = RUP_MY_TURN;
@@ -963,26 +994,34 @@ static void rup_session(void)
                 break;
             }
             rup_note(!rup_cpu_black, " passed");
+            rs_wait = rs_synced = rs_count = 0;
             state = RUP_MY_TURN;
             break;
 
         case RUP_EV_BO:
-            if (state != RUP_IDLE) {
-                rup_send("-06");
-                break;
-            }
             rup_bo_board(&bo_black, &bo_white);
             have_bo = 1;
-            black = bo_black;
-            white = bo_white;
-            vga_last_move(-1);
-            rup_show(black, white, 1, 1);
+            if (rs_wait && state == RUP_WAIT_OPP) {
+                // The PC's answer to our RS: its board, now
+                black = bo_black;
+                white = bo_white;
+                rs_wait = 0;
+                rs_synced = 1;
+                vga_last_move(-1);
+                rup_show(black, white, !rup_cpu_black, 0);
+            } else if (state == RUP_IDLE) {
+                black = bo_black;
+                white = bo_white;
+                vga_last_move(-1);
+                rup_show(black, white, 1, 1);
+            }
             break;
 
         default: {              // EB / EW / ED: the PC's verdict
             if (state == RUP_IDLE)
                 break;
             state = RUP_IDLE;
+            rs_wait = rs_synced = rs_count = 0;
             rup_show(black, white, 0, 1);
             l_clear();
             l_str("Game over: ");

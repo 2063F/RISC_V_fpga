@@ -9,15 +9,19 @@
 //      spec 5.1 / 5.2 (-01 -02 -03 -04 -07), empty and X* lines (no answer)
 //   2. matrix key 12 twice: the AI plays the PC at level 1 (fast in sim)
 //   3. SB from the menu: PC mode, the AI's first move is d3, c4, f5 or e6;
-//      an illegal MO gets -05, EB ends the game, MO with no game gets -06
+//      an illegal MO gets RS, EB ends the game, MO with no game gets -06
 //   4. BO + SW + MO: the AI's only legal answer (c6)
 //   5. BO + SW + PA: the AI moves after the PC's pass (c1)
 //   6. BO + SB: the AI has no move and passes; once neither side can move
 //      it sends nothing more
-//   7. BO during a game gets -06, SB during a game starts a new one
-//   8. level 4 (2 harts, depth 2): PI while the AI is thinking is answered
+//   7. SB during a game starts a new one; a BO during a game is the board
+//      of the next SB / SW, unless another game line comes first
+//   8. RS: an illegal MO gets RS; the BO that follows replaces the board,
+//      whether it is the board before the MO or after it; after three RSs
+//      in a row an illegal MO gets -05
+//   9. level 4 (2 harts, depth 2): PI while the AI is thinking is answered
 //      before its move
-//   9. at the menu a lone MO is dropped without a word; then a game against
+//  10. at the menu a lone MO is dropped without a word; then a game against
 //      the AI at level 1 from the matrix keyboard, and SB in the middle of it
 //      switches to PC mode at once
 //
@@ -218,6 +222,9 @@ module tb_othello_rup;
     // Black to move: after d3, White's only move is c6.
     localparam [8*66-1:0] BO_FORCED =
         "BO0000000000000000000002000002200000021100000100000010000000000000";
+    // BO_FORCED after Black's d3 (White to move, only c6)
+    localparam [8*66-1:0] BO_AFTER_D3 =
+        "BO0000000000000000000102000001100000011100000100000010000000000000";
     localparam [LW-1:0] MENU_END =
         "Keys 1-12 on the matrix, F1-F12 or 1-9 and 0 on a USB keyboard.";
 
@@ -280,7 +287,7 @@ module tb_othello_rup;
         if (got[LW-1:32] !== 0 || got[31:16] !== "MO" ||
             (sq !== "d3" && sq !== "c4" && sq !== "f5" && sq !== "e6"))
             fail("first move of Black");
-        send("MOa1", 4);  expect("-05");    // not a legal move for White
+        send("MOa1", 4);  expect("RS");     // not a legal move for White
         send("EB", 2);
         send("MOd3", 4);  expect("-06");    // no game on
         send("PA", 2);    expect("-06");
@@ -317,8 +324,17 @@ module tb_othello_rup;
         send("SB", 2);
         next_line;  $display("  > %0s", got);
         if (got[31:16] !== "MO") fail("SB from the start position");
-        send(BO_CORNER, 66);  expect("-06");
-        send("SB", 2);        // a new game from the start position
+        send(BO_CORNER, 66);  // no answer: the board of the next SB / SW
+        send("SB", 2);        // a new game from that board: no move for Black
+        expect("PA");
+        send("ED", 2);
+        send("SW", 2);        // from the start position
+        send(BO_CORNER, 66);
+        send("MOd3", 4);      // drops the BO: a move on the real board
+        next_line;  $display("  > %0s", got);
+        if (got[31:16] !== "MO") fail("answer to d3");
+        send("ED", 2);
+        send("SB", 2);        // the start position again, not the dropped BO
         next_line;  $display("  > %0s", got);
         sq = got[15:0];
         if (got[31:16] !== "MO" ||
@@ -329,7 +345,34 @@ module tb_othello_rup;
 
         // ---------------------------------------------------------------
         step = 8;
-        $display("[8] PI while the AI is thinking (level 4, 2 harts)");
+        $display("[8] RS: the boards apart");
+        // BO before the move, then the move again (the spec's example)
+        send(BO_FORCED, 66);
+        send("SW", 2);
+        send("MOa1", 4);      expect("RS");
+        send(BO_FORCED, 66);
+        send("MOd3", 4);      expect("MOc6");
+        send("ED", 2);
+        // BO with the move already on it (what tommieChat sends)
+        send(BO_FORCED, 66);
+        send("SW", 2);
+        send("MOa1", 4);      expect("RS");
+        send(BO_AFTER_D3, 66);
+        send("MOd3", 4);      expect("MOc6");
+        send("ED", 2);
+        // three RSs, then -05; a legal move still works after that
+        send(BO_FORCED, 66);
+        send("SW", 2);
+        send("MOa1", 4);      expect("RS");
+        send("MOa1", 4);      expect("RS");
+        send("MOa1", 4);      expect("RS");
+        send("MOa1", 4);      expect("-05");
+        send("MOd3", 4);      expect("MOc6");
+        send("ED", 2);
+
+        // ---------------------------------------------------------------
+        step = 9;
+        $display("[9] PI while the AI is thinking (level 4, 2 harts)");
         // Back to the menu with a key, then key 12 three times: 1 -> 4
         press(1);
         skip_until(MENU_END);
@@ -348,8 +391,8 @@ module tb_othello_rup;
         send("PI", 2);  expect("+PI");
 
         // ---------------------------------------------------------------
-        step = 9;
-        $display("[9] SB during a game against a person");
+        step = 10;
+        $display("[10] SB during a game against a person");
         press(1);                       // PC mode -> menu
         skip_until(MENU_END);
         send("MOd3", 4);                // no PC game: dropped, no PC mode
