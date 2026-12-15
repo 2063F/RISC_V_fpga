@@ -126,16 +126,38 @@ IO_PORT "led_mat_col_r[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=16;
 IO_LOC "led_mat_col_r[7]" H5;
 IO_PORT "led_mat_col_r[7]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=16;
 
-// --- VGA (1 bit per color, resistor DAC) ---
-// vga_r/g/b      : ~270 ohm in series to VGA pins 1/2/3 (75 ohm load -> ~0.7 V).
+// --- VGA (4 bits per color = RGB444, binary-weighted resistor DAC) ---
+// vga_x[3] / [2] / [1] / [0]: 510 ohm / 1 k / 2 k / 4 k in series, the four
+// joined at VGA pin 1 (R) / 2 (G) / 3 (B) (75 ohm load -> ~0.7 V full scale).
+// [3] stays on the 1-bit-era pins (G4 / J1 / E3); with only [3] wired
+// (~270 ohm), the picture is the same 8 colors as before.
 // vga_hsync/vsync: VGA pins 13/14, direct or ~100 ohm in series. Active-low.
 // R/G/B returns (pins 6/7/8) and sync ground (pin 10) go to board GND.
-IO_LOC "vga_r" G4;
-IO_PORT "vga_r" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
-IO_LOC "vga_g" J1;
-IO_PORT "vga_g" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
-IO_LOC "vga_b" E3;
-IO_PORT "vga_b" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+// All on the Dock's 40-pin header.
+IO_LOC "vga_r[3]" G4;
+IO_PORT "vga_r[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_r[2]" G2;
+IO_PORT "vga_r[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_r[1]" G1;
+IO_PORT "vga_r[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_r[0]" F1;
+IO_PORT "vga_r[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_g[3]" J1;
+IO_PORT "vga_g[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_g[2]" B2;
+IO_PORT "vga_g[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_g[1]" A1;
+IO_PORT "vga_g[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_g[0]" C2;
+IO_PORT "vga_g[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_b[3]" E3;
+IO_PORT "vga_b[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_b[2]" D1;
+IO_PORT "vga_b[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_b[1]" L4;
+IO_PORT "vga_b[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_b[0]" H4;
+IO_PORT "vga_b[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
 IO_LOC "vga_hsync" E1;
 IO_PORT "vga_hsync" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
 IO_LOC "vga_vsync" F2;

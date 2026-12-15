@@ -5,7 +5,8 @@ module tb_vga_board;
     reg rst_n = 0;
     reg [63:0] black_bitmap;
     reg [63:0] white_bitmap;
-    wire vga_r, vga_g, vga_b, vga_hsync, vga_vsync;
+    wire [3:0] vga_r, vga_g, vga_b;
+    wire vga_hsync, vga_vsync;
 
     vga_board dut (
         .clk          (clk),
@@ -58,14 +59,14 @@ module tb_vga_board;
     task check_pixel;
         input [9:0] x;
         input [9:0] y;
-        input [2:0] expect_rgb;
+        input [11:0] expect_rgb;
         input [8*24-1:0] what;
         begin
             wait (dut.h_cnt == x && dut.v_cnt == y && dut.pix_en);
             @(posedge clk);
             #1;
             if ({vga_r, vga_g, vga_b} !== expect_rgb) begin
-                $display("FAIL: %0s (%0d,%0d) rgb=%b, expected %b",
+                $display("FAIL: %0s (%0d,%0d) rgb=%h, expected %h",
                          what, x, y, {vga_r, vga_g, vga_b}, expect_rgb);
                 errors = errors + 1;
             end
@@ -123,40 +124,40 @@ module tb_vga_board;
         // Cell (cx, cy) centre = (96 + cx*56 + 28, 16 + cy*56 + 28).
         // Text. 'A' = font rows 0C 1E 33 33 3F 33 33 00 (bit 0 = left
         // pixel), each row two lines high; 'H' row 0 = 33.
-        check_pixel(10'd10,  10'd0,   3'b111, "A row 0 lit");
-        check_pixel(10'd12,  10'd0,   3'b000, "A row 0 dark");
-        check_pixel(10'd8,   10'd8,   3'b111, "A row 4 lit");
-        check_pixel(10'd20,  10'd44,  3'b000, "outside board");
-        check_pixel(10'd124, 10'd44,  3'b000, "a1 black");
-        check_pixel(10'd152, 10'd44,  3'b000, "grid line b1 left");
-        check_pixel(10'd180, 10'd44,  3'b010, "b1 empty (green)");
-        check_pixel(10'd162, 10'd80,  3'b010, "text under the board hidden");
-        check_pixel(10'd292, 10'd140, 3'b010, "d3 hint, off the dot");
-        check_pixel(10'd292, 10'd156, 3'b110, "d3 hint dot (yellow)");
-        check_pixel(10'd292, 10'd212, 3'b111, "d4 white");
-        check_pixel(10'd348, 10'd200, 3'b000, "e4 black, off the dot");
-        check_pixel(10'd348, 10'd212, 3'b100, "e4 last move (red)");
-        check_pixel(10'd269, 10'd245, 3'b010, "d5 corner off disc");
-        check_pixel(10'd292, 10'd268, 3'b000, "d5 black");
-        check_pixel(10'd348, 10'd268, 3'b111, "e5 white");
-        check_pixel(10'd124, 10'd436, 3'b010, "a8 empty (green)");
-        check_pixel(10'd516, 10'd436, 3'b111, "h8 white");
-        check_pixel(10'd16,  10'd464, 3'b110, "H row 0 lit (yellow)");
-        check_pixel(10'd124, 10'd470, 3'b000, "below board");
-        check_pixel(10'd700, 10'd100, 3'b000, "h blanking (next frame)");
+        check_pixel(10'd10,  10'd0,   12'hFFF, "A row 0 lit");
+        check_pixel(10'd12,  10'd0,   12'h000, "A row 0 dark");
+        check_pixel(10'd8,   10'd8,   12'hFFF, "A row 4 lit");
+        check_pixel(10'd20,  10'd44,  12'h000, "outside board");
+        check_pixel(10'd124, 10'd44,  12'h000, "a1 black");
+        check_pixel(10'd152, 10'd44,  12'h000, "grid line b1 left");
+        check_pixel(10'd180, 10'd44,  12'h0F0, "b1 empty (green)");
+        check_pixel(10'd162, 10'd80,  12'h0F0, "text under the board hidden");
+        check_pixel(10'd292, 10'd140, 12'h0F0, "d3 hint, off the dot");
+        check_pixel(10'd292, 10'd156, 12'hFF0, "d3 hint dot (yellow)");
+        check_pixel(10'd292, 10'd212, 12'hFFF, "d4 white");
+        check_pixel(10'd348, 10'd200, 12'h000, "e4 black, off the dot");
+        check_pixel(10'd348, 10'd212, 12'hF00, "e4 last move (red)");
+        check_pixel(10'd269, 10'd245, 12'h0F0, "d5 corner off disc");
+        check_pixel(10'd292, 10'd268, 12'h000, "d5 black");
+        check_pixel(10'd348, 10'd268, 12'hFFF, "e5 white");
+        check_pixel(10'd124, 10'd436, 12'h0F0, "a8 empty (green)");
+        check_pixel(10'd516, 10'd436, 12'hFFF, "h8 white");
+        check_pixel(10'd16,  10'd464, 12'hFF0, "H row 0 lit (yellow)");
+        check_pixel(10'd124, 10'd470, 12'h000, "below board");
+        check_pixel(10'd700, 10'd100, 12'h000, "h blanking (next frame)");
 
         // Text only: the board is gone and the text under it shows
         red_green = 1'b1;
-        check_pixel(10'd180, 10'd44,  3'b001, "R/G: b1 empty (blue)");
-        check_pixel(10'd292, 10'd156, 3'b110, "R/G: d3 hint dot (yellow)");
-        check_pixel(10'd292, 10'd200, 3'b010, "R/G: d4 white -> green");
-        check_pixel(10'd348, 10'd200, 3'b100, "R/G: e4 black -> red");
-        check_pixel(10'd348, 10'd212, 3'b111, "R/G: e4 last move (white)");
+        check_pixel(10'd180, 10'd44,  12'h00F, "R/G: b1 empty (blue)");
+        check_pixel(10'd292, 10'd156, 12'hFF0, "R/G: d3 hint dot (yellow)");
+        check_pixel(10'd292, 10'd200, 12'h0F0, "R/G: d4 white -> green");
+        check_pixel(10'd348, 10'd200, 12'hF00, "R/G: e4 black -> red");
+        check_pixel(10'd348, 10'd212, 12'hFFF, "R/G: e4 last move (white)");
         red_green = 1'b0;
 
         show_board = 1'b0;
-        check_pixel(10'd162, 10'd80,  3'b111, "text where the board was");
-        check_pixel(10'd292, 10'd212, 3'b000, "no board in text mode");
+        check_pixel(10'd162, 10'd80,  12'hFFF, "text where the board was");
+        check_pixel(10'd292, 10'd212, 12'h000, "no board in text mode");
 
         if (errors == 0)
             $display("ALL TESTS PASSED!");

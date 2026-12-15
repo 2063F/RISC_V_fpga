@@ -9,10 +9,17 @@
 // so no extra MMIO or software change is needed - whatever the LED matrix
 // shows, the monitor shows too.
 //
-// Output is 1 bit per color (8 colors), meant for a plain resistor DAC:
-//   vga_r/g/b --[~270 ohm]-- VGA R/G/B (75 ohm terminated -> ~0.7 V full scale)
+// Output is 4 bits per color (RGB444, 4096 colors), meant for a binary-
+// weighted resistor DAC per color (the same as Digilent's Pmod VGA):
+//   vga_x[3] --[510 ohm]--+
+//   vga_x[2] --[1 k  ]----+
+//   vga_x[1] --[2 k  ]----+-- VGA R/G/B (75 ohm terminated -> ~0.7 V full scale)
+//   vga_x[0] --[4 k  ]----+
 //   vga_hsync/vga_vsync -- VGA HSYNC/VSYNC (direct, or ~100 ohm in series)
 //   GND -- R/G/B returns and sync ground
+// Wiring only bit 3 of each color (with ~270 ohm, as the old 1-bit DAC did)
+// still gives the 8 colors: every color below is either 0 or F per channel.
+// The colors are the COL_* constants; change them there.
 //
 // Layout: square pixels, 56x56 cells, 448x448 board centred on the screen.
 // Bit (row*8+col) is drawn with row 0 at the top and col 0 at the left, the
@@ -58,9 +65,9 @@ module vga_board (
     input  wire        text_we,      // text RAM write port (CPU)
     input  wire [11:0] text_waddr,   // row * 128 + column
     input  wire [7:0]  text_wdata,
-    output reg         vga_r,
-    output reg         vga_g,
-    output reg         vga_b,
+    output reg  [3:0]  vga_r,
+    output reg  [3:0]  vga_g,
+    output reg  [3:0]  vga_b,
     output reg         vga_hsync,    // active-low
     output reg         vga_vsync     // active-low
 );
@@ -89,6 +96,28 @@ module vga_board (
     localparam integer DISC_R2 = (2 * 22) * (2 * 22);
     // Hint / last-move dot: 6 px
     localparam integer DOT_R2  = (2 * 6) * (2 * 6);
+
+    // Colors, 12-bit RGB444 (4 bits each of red, green, blue)
+    localparam [11:0] COL_BLACK  = 12'h000;
+    localparam [11:0] COL_WHITE  = 12'hFFF;
+    localparam [11:0] COL_RED    = 12'hF00;
+    localparam [11:0] COL_GREEN  = 12'h0F0;
+    localparam [11:0] COL_BLUE   = 12'h00F;
+    localparam [11:0] COL_YELLOW = 12'hFF0;
+
+    localparam [11:0] COL_TEXT        = COL_WHITE;
+    localparam [11:0] COL_TEXT_HI     = COL_YELLOW;  // bit 7 of a character
+    localparam [11:0] COL_BACKGROUND  = COL_BLACK;   // around the board
+    localparam [11:0] COL_GRID        = COL_BLACK;
+    localparam [11:0] COL_BOARD       = COL_GREEN;
+    localparam [11:0] COL_BOARD_RG    = COL_BLUE;    // board with red_green
+    localparam [11:0] COL_BLACK_STONE = COL_BLACK;
+    localparam [11:0] COL_WHITE_STONE = COL_WHITE;
+    localparam [11:0] COL_RED_STONE   = COL_RED;     // black's, with red_green
+    localparam [11:0] COL_GREEN_STONE = COL_GREEN;   // white's, with red_green
+    localparam [11:0] COL_HINT        = COL_YELLOW;
+    localparam [11:0] COL_LAST        = COL_RED;
+    localparam [11:0] COL_LAST_RG     = COL_WHITE;   // last move with red_green
 
     // -------------------------------------------------------------------------
     // Pixel clock enable and scan counters
@@ -245,9 +274,34 @@ module vga_board (
     // -------------------------------------------------------------------------
     // Registered outputs (sync and color share the same one-pixel latency)
     // -------------------------------------------------------------------------
+    reg [11:0] color;                  // this pixel's color
+
+    always @(*) begin
+        if (!(show_q && show_board)) begin
+            // Text (or nothing)
+            if (visible && text_on)
+                color = cell_yellow ? COL_TEXT_HI : COL_TEXT;
+            else
+                color = COL_BACKGROUND;
+        end else if (grid) begin
+            color = COL_GRID;
+        end else if (disc && (is_black || is_white)) begin
+            if (dot && is_last)                        // the last move
+                color = red_green ? COL_LAST_RG : COL_LAST;
+            else if (red_green)                        // black's stones red, white's green
+                color = is_white ? COL_GREEN_STONE : COL_RED_STONE;
+            else
+                color = is_white ? COL_WHITE_STONE : COL_BLACK_STONE;
+        end else if (dot && is_hint) begin
+            color = COL_HINT;                          // a move the player can make
+        end else begin
+            color = red_green ? COL_BOARD_RG : COL_BOARD;
+        end
+    end
+
     always @(posedge clk) begin
         if (!rst_n) begin
-            {vga_r, vga_g, vga_b} <= 3'b000;
+            {vga_r, vga_g, vga_b} <= 12'h000;
             vga_hsync             <= 1'b1;
             vga_vsync             <= 1'b1;
         end else if (pix_en) begin
@@ -255,27 +309,7 @@ module vga_board (
                            (h_cnt <  H_VISIBLE + H_FRONT + H_SYNC));
             vga_vsync <= ~((v_cnt >= V_VISIBLE + V_FRONT) &&
                            (v_cnt <  V_VISIBLE + V_FRONT + V_SYNC));
-
-            if (!(show_q && show_board)) begin
-                // Text (or nothing)
-                if (visible && text_on)
-                    {vga_r, vga_g, vga_b} <= cell_yellow ? 3'b110 : 3'b111;
-                else
-                    {vga_r, vga_g, vga_b} <= 3'b000;
-            end else if (grid) begin
-                {vga_r, vga_g, vga_b} <= 3'b000;
-            end else if (disc && (is_black || is_white)) begin
-                if (dot && is_last)                    // the last move: red dot (white on red / green)
-                    {vga_r, vga_g, vga_b} <= red_green ? 3'b111 : 3'b100;
-                else if (red_green)                    // black's stones red, white's green
-                    {vga_r, vga_g, vga_b} <= is_white ? 3'b010 : 3'b100;
-                else
-                    {vga_r, vga_g, vga_b} <= is_white ? 3'b111 : 3'b000;
-            end else if (dot && is_hint) begin
-                {vga_r, vga_g, vga_b} <= 3'b110;       // yellow: a move the player can make
-            end else begin
-                {vga_r, vga_g, vga_b} <= red_green ? 3'b001 : 3'b010;  // board blue / green
-            end
+            {vga_r, vga_g, vga_b} <= color;
         end
     end
 
