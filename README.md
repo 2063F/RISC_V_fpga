@@ -320,7 +320,9 @@ AI 対戦の勝敗はレベルごとに集計され、リセットしても電�
 - PC 対戦モードでは UART にプロトコルの行しか出さず、盤面は VGA と LED マトリクスに出ます。AI はキー 12 のレベル (リセット後は 5 Expert) とキー 10 の持ち時間で打ちます
 - 終局 (`EB` / `EW` / `ED`) のあとは次の `SB` / `SW` を待ちます。対局していないときに
   キーを押すとメニューに戻ります。PC 対戦の勝敗は成績に数えません
-- `PI` / `VE` / `CA` には、メニューや人との対局中、AI の思考中も含めていつでもすぐ答えます
+- `PI` / `VE` / `CA` には、メニューや人との対局中、AI の思考中も含めていつでもすぐ答えます。
+  メニューや盤面を UART に出している途中に届いたときは、その行をいったん改行で終えてから答えるので、
+  `+PI` が表示の行に混ざりません (続きの表示は次の行になる)
 
 | 受信 | 応答・動作 |
 |:--|:--|
@@ -527,6 +529,12 @@ vvp sim/tb_alu.out
 # CPU を含むテストは src/*.v をまとめて渡すのが簡単
 iverilog -I src -o sim/tb_printf_demo.out sim/tb_printf_demo.v src/*.v
 vvp sim/tb_printf_demo.out
+
+# ボード全体 (fpga_top) のテストは USB ホストと PLL のモデルも渡す
+# (tb_fpga_top.v、tb_othello_*.v)
+iverilog -I src -o sim/tb_othello_rup.out sim/tb_othello_rup.v src/*.v \
+  src/usb_hid_host/*.v sim/models/gowin_pll_usb.v
+vvp sim/tb_othello_rup.out
 ```
 
 全テストベンチを一括実行する場合:
@@ -535,7 +543,8 @@ vvp sim/tb_printf_demo.out
 # PowerShell
 Get-ChildItem sim\tb_*.v | ForEach-Object {
     $out = "sim\$($_.BaseName).out"
-    iverilog -I src -o $out $_.FullName (Get-ChildItem src\*.v).FullName
+    iverilog -I src -o $out $_.FullName (Get-ChildItem src\*.v).FullName `
+        (Get-ChildItem src\usb_hid_host\*.v).FullName sim\models\gowin_pll_usb.v
     vvp -n $out
 }
 ```
@@ -544,9 +553,13 @@ Get-ChildItem sim\tb_*.v | ForEach-Object {
 # bash
 for tb in sim/tb_*.v; do
     out=sim/$(basename "$tb" .v).out
-    iverilog -I src -o "$out" "$tb" src/*.v && vvp -n "$out"
+    iverilog -I src -o "$out" "$tb" src/*.v src/usb_hid_host/*.v \
+      sim/models/gowin_pll_usb.v && vvp -n "$out"
 done
 ```
+
+`tb_othello_boot.v` は起動時の UART 出力を見るためのデバッグ用で、合否を出しません
+(200 ms で `TIMEOUT` と出て終わるのが正常)。
 
 C プログラムをビルドして CPU で動かす手順は
 「RISC-V ツールチェーン導入手順」の「5. ビルドして使う」を参照してください。

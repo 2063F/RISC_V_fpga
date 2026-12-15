@@ -7,7 +7,9 @@
 //
 //   1. at the menu: PI / VE / CA, three queries back to back, the errors of
 //      spec 5.1 / 5.2 (-01 -02 -03 -04 -07), empty and X* lines (no answer)
-//   2. matrix key 12 twice: the AI plays the PC at level 1 (fast in sim)
+//   2. matrix key 12 twice: the AI plays the PC at level 1 (fast in sim);
+//      PIs while the menu is printed again are answered as lines of their
+//      own, not in the middle of a menu line (uart_line_open)
 //   3. SB from the menu: PC mode, the AI's first move is d3, c4, f5 or e6;
 //      an illegal MO gets RS, EB ends the game, MO with no game gets -06
 //   4. BO + SW + MO: the AI's only legal answer (c6)
@@ -141,6 +143,21 @@ module tb_othello_rup;
         end
     endtask
 
+    // Like skip_until, counting the +PI lines on the way
+    integer pi_seen;
+    task skip_until_pi(input [LW-1:0] s);
+        begin
+            next_line;
+            while (got !== s) begin
+                if (got === "+PI") begin
+                    pi_seen = pi_seen + 1;
+                    $display("  > +PI (between the menu lines)");
+                end
+                next_line;
+            end
+        end
+    endtask
+
     // No line may arrive within ms milliseconds
     task expect_silence(input integer ms);
         begin
@@ -269,9 +286,21 @@ module tb_othello_rup;
         // ---------------------------------------------------------------
         step = 2;
         $display("[2] key 12 twice: level 1 against the PC");
+        pi_seen = 0;
         press(12);
-        skip_until(" 12  Level against the PC: 6 Expert, 1 hart");
-        skip_until(MENU_END);
+        // The menu takes some 60 ms to print again: three PIs in the middle
+        // of it. A +PI inside a menu line would never match, and the menu
+        // line it split would not either.
+        #5_000_000;  send("PI", 2);
+        #7_000_000;  send("PI", 2);
+        #7_000_000;  send("PI", 2);
+        skip_until_pi(" 12  Level against the PC: 6 Expert, 1 hart");
+        skip_until_pi(MENU_END);
+        while (pi_seen < 3) begin
+            next_line;
+            if (got === "+PI") pi_seen = pi_seen + 1;
+            else if (got !== 0) fail("+PI expected after the menu");
+        end
         press(12);
         skip_until(" 12  Level against the PC: 1 Settai (for kids)");
         skip_until(MENU_END);

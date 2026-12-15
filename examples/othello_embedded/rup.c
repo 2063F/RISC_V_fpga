@@ -11,6 +11,13 @@
 #include "rup.h"
 #include "uart.h"
 #include "csr.h"
+#include "mp.h"
+
+// Kept up to date by uart_putchar (uart.h): where main's own output (the
+// menu, the board) stands. If the interrupt comes in the middle of a line, it
+// ends that line first, so that +PI arrives as a line of its own: after the
+// interrupt, main's text goes on as a line of its own too.
+volatile unsigned char uart_line_open;
 
 // Name in the answer to VE: +VE02<name>, at most 16 printable characters
 #define RUP_VERSION_LINE "+VE02RV32-Tang25K"
@@ -246,13 +253,28 @@ static void __attribute__((interrupt("machine"), aligned(4))) rup_trap(void)
     unsigned int cause = read_csr(mcause);
     if ((cause & MCAUSE_INTERRUPT) == 0u) {
         // An exception. With no handler (mtvec = 0) it used to start the
-        // program again from _start; keep it that way.
+        // program again from _start; keep it that way. Hart 1 goes back to
+        // reset first: _start clears .bss, the search state hart 1 works on,
+        // and main starts it again from the beginning (hart_start).
+        hart_stop(1);
         __asm__ volatile ("j _start");
     }
     if (MCAUSE_CODE(cause) == IRQ_M_EXT) {
         while (rx_service()) {
         }
+        unsigned char open = uart_line_open;
+        if (ans_tail != ans_head && open) {
+            // 1: in the middle of a line - end it. 2: its CR is out - send the
+            // LF here, and a CR after the answers for main's own LF, which
+            // then ends an empty line (dropped by the PC, spec 5.1).
+            if (open == 1)
+                tx_byte('\r');
+            tx_byte('\n');
+        }
         if (flush_answers()) {
+            if (open == 2)
+                tx_byte('\r');
+            uart_line_open = open == 2 ? 2 : 0;
             // main's own UART output (the menu, the board) may have checked
             // that the transmitter was free just before this interrupt: let
             // the last byte go out before handing the transmitter back.

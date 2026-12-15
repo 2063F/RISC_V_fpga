@@ -8,9 +8,20 @@
 #define UART_RX_DATA   ((volatile char *)0x80000018)
 #define UART_RX_STAT   ((volatile char *)0x8000001C)
 
-static inline void uart_putchar(char c) {
+// Where the output stands: 0 at the start of a line, 1 in the middle of one,
+// 2 just after its CR (uart_print sends CR LF). Only a program that defines it
+// keeps track (examples/othello_embedded/rup.c, whose UART interrupt must not
+// put its answers in the middle of a line); elsewhere it stays undefined, the
+// weak reference reads as address 0 and nothing is stored.
+extern volatile unsigned char uart_line_open __attribute__((weak));
+
+// Out of line (static functions a program does not use are dropped): every
+// call site would otherwise carry its own copy of the wait loop and the store.
+static __attribute__((noinline, unused)) void uart_putchar(char c) {
     // Wait for transmitter to be ready (busy flag == 0)
     while (*UART_TX_STAT & 1);
+    if (&uart_line_open)
+        uart_line_open = c == '\n' ? 0 : c == '\r' ? 2 : 1;
     *UART_TX_DATA = c;
 }
 
