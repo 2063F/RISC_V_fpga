@@ -4,7 +4,8 @@
 // matrix keyboard and checks the UART output
 // =============================================================================
 // Runs examples/othello_embedded/othello.hex on fpga_top with a model of the
-// key matrix (kbd_row drives a row low, a pressed key pulls its column low):
+// key matrix forced into it (kbd_row drives a row low, a pressed key pulls
+// its column low; fpga_top has no matrix pins):
 //
 //   1. key 9: sides become Black / White
 //   2. key 8: you move second
@@ -25,7 +26,7 @@ module tb_othello_menu;
     reg        rst_btn = 1;
     wire [1:0] led;
     wire       uart_tx_pin;
-    wire [7:0] kbd_row;
+    wire [7:0] kbd_row = uut.kbd_row;
     reg  [6:0] key = 0;            // pressed matrix key 1-64, 0 = none
 
     always #(CLK_PERIOD/2) clk = ~clk;
@@ -43,10 +44,12 @@ module tb_othello_menu;
         .user_btn (1'b0),
         .led      (led),
         .uart_tx  (uart_tx_pin),
-        .uart_rx  (1'b1),
-        .kbd_row  (kbd_row),
-        .kbd_col  (kbd_col)
+        .uart_rx  (1'b1)
     );
+
+    // The key matrix has no pins on fpga_top any more: drive its columns
+    // inside it.
+    initial force uut.kbd_col = kbd_col;
 
     // -------------------------------------------------------------------------
     // UART capture: the last 48 characters, newest in the low byte

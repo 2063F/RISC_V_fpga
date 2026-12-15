@@ -36,7 +36,7 @@ module tb_othello_rup;
     wire [1:0] led;
     wire       uart_tx_pin;
     reg        uart_rx_pin = 1'b1;
-    wire [7:0] kbd_row;
+    wire [7:0] kbd_row = uut.kbd_row;
     reg  [6:0] key = 0;            // pressed matrix key 1-64, 0 = none
 
     always #(CLK_PERIOD/2) clk = ~clk;
@@ -53,10 +53,12 @@ module tb_othello_rup;
         .user_btn (1'b0),
         .led      (led),
         .uart_tx  (uart_tx_pin),
-        .uart_rx  (uart_rx_pin),
-        .kbd_row  (kbd_row),
-        .kbd_col  (kbd_col)
+        .uart_rx  (uart_rx_pin)
     );
+
+    // The key matrix has no pins on fpga_top any more: drive its columns
+    // inside it.
+    initial force uut.kbd_col = kbd_col;
 
     // -------------------------------------------------------------------------
     // UART capture: complete lines into a queue. A line must end in CR LF.

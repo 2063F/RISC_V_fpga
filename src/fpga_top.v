@@ -26,8 +26,6 @@ module fpga_top #(
     output reg  [1:0] led,       // 2x onboard LEDs
     output wire       uart_tx,   // UART TX pin (connect to USB-UART RX)
     input  wire       uart_rx,   // UART RX pin (connect to USB-UART TX)
-    output wire [7:0] kbd_row,   // 8x8 matrix keyboard row drive (active-low)
-    input  wire [7:0] kbd_col,   // 8x8 matrix keyboard column sense (active-low)
     output wire [7:0] led_mat_row,   // LED matrix row drive (active-high, anode)
     output wire [7:0] led_mat_col_g, // LED matrix green column (active-low, cathode)
     output wire [7:0] led_mat_col_r, // LED matrix red column (active-low, cathode)
@@ -102,6 +100,12 @@ module fpga_top #(
         .debug_pc       (debug_pc),
         .debug_x1       (debug_x1)
     );
+
+    // The 8x8 key matrix is no longer wired (its pins went to the VGA; the
+    // USB keyboard replaces it). board_io keeps the registers, and the
+    // columns read as no key pressed. Testbenches drive kbd_col with force.
+    wire [7:0] kbd_row;
+    wire [7:0] kbd_col = 8'hFF;
 
     board_io io_bridge (
         .clk        (clk),
