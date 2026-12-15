@@ -283,14 +283,17 @@ int rup_poll(RupEvent *ev)
     return 1;
 }
 
-int rup_pending(void)
+int rup_start_pending(void)
 {
-    return evq_tail != evq_head;
-}
-
-void rup_flush(void)
-{
-    evq_tail = evq_head;
+    for (;;) {
+        uint8_t t = evq_tail;
+        if (t == evq_head)
+            return 0;
+        uint8_t type = evq[t].type;
+        if (type == RUP_EV_SB || type == RUP_EV_SW || type == RUP_EV_BO)
+            return 1;
+        evq_tail = (uint8_t)((t + 1u) % EVQ_SIZE);
+    }
 }
 
 // Clears mstatus.MIE and returns the old mstatus

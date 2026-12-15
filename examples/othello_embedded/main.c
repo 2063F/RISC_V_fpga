@@ -36,8 +36,9 @@
 // After reset: level 1, you move first, Red / Green, 3 s per move.
 //
 // A PC can play the AI over the UART with the Reversi UART Protocol (RUP
-// draft v0.2, rup.c): menu key 11, or a PC sending SB / SW while the menu is
-// up. In this PC mode the UART carries protocol lines only; the game is shown
+// draft v0.2, rup.c): menu key 11, or a PC sending SB / SW (or BO) at any
+// time - at the menu, during a game here (which is then dropped, not counted)
+// or on its game over screen. In this PC mode the UART carries protocol lines only; the game is shown
 // on the VGA and the LED matrix. The AI plays at the level of menu key 12
 // (5 Expert after reset) with the time per move of key 10. After the game
 // (EB / EW / ED from the PC) it waits for the next SB / SW; a key press then
@@ -277,15 +278,15 @@ static int usb_digit_row(int idx)
 // a matrix key number, or a USB key index + 1 (*from_usb tells which).
 // Used for turn input so a held key isn't read twice.
 // The number of polls until the press feeds the random number generator.
-// With stop_on_rup it also returns 0 as soon as a PC sends a game line (RUP);
-// the line stays queued.
-static int wait_key_press(int *from_usb, int stop_on_rup)
+// Returns 0 instead as soon as a PC starts a game over the UART (SB / SW / BO,
+// see rup_start_pending); the line stays queued for rup_session.
+static int wait_key_press(int *from_usb)
 {
     uint32_t spins = 0;
     uint32_t prev = keyboard_scan_debounced();
     for (;;) {
         spins++;
-        if (stop_on_rup && rup_pending())
+        if (rup_start_pending())
             return 0;
         uint32_t usb = usb_key_take();
         if (usb != 0u) {
@@ -628,7 +629,6 @@ static int menu_number(int key, int from_usb)
 // the like over the UART), else 0.
 static int setup_game(void)
 {
-    rup_flush();                // lines that came during the last game are stale
     for (;;) {
         // The same lines on the UART and, as a full screen of text, the VGA
         vga_show_board(0, 0);
@@ -685,7 +685,7 @@ static int setup_game(void)
 
         int from_usb;
         usb_key_flush();
-        int key = wait_key_press(&from_usb, 1);
+        int key = wait_key_press(&from_usb);
         if (key == 0)
             return 1;               // a PC sent SB / SW etc.: PC mode
         int n = menu_number(key, from_usb);
@@ -723,6 +723,7 @@ static int setup_game(void)
 // Reads the player's move and returns a legal square. Matrix keyboard: one
 // key per square (key N = square N-1). USB keyboard: type the square as a
 // letter a-h then a number 1-8, e.g. "d3"; Backspace cancels the letter.
+// Returns -1 if a PC starts a game over the UART instead.
 static int read_move(Bitboard moves)
 {
     int pending_col = -1; // letter typed on the USB keyboard, waiting for a number
@@ -730,8 +731,11 @@ static int read_move(Bitboard moves)
     usb_key_flush();
     for (;;) {
         int from_usb;
-        int key = wait_key_press(&from_usb, 0);
+        int key = wait_key_press(&from_usb);
         int sq;
+
+        if (key == 0)
+            return -1;
 
         if (!from_usb) {
             pending_col = -1;
@@ -1014,8 +1018,10 @@ int main(void)
     uart_print("Othello AI (8x8 matrix keyboard edition)\n");
     uart_print("Press a key (1-64) or type a square like d3 to place a stone.\n");
 
+    int to_pc = 0;      // a PC sent SB / SW during a game or its game over screen
     for (;;) {
-        if (setup_game()) {
+        if (to_pc || setup_game()) {
+            to_pc = 0;
             rup_session();
             continue;
         }
@@ -1068,6 +1074,10 @@ int main(void)
                 l_say(0, -1, 0);
                 screen_status(VGA_YELLOW);
                 int sq = read_move(moves);
+                if (sq < 0) {
+                    to_pc = 1;          // the game is dropped, not counted
+                    break;
+                }
                 Bitboard newP, newO;
                 apply_move(P, O, sq, &newP, &newO);
                 black = current_is_black ? newP : newO;
@@ -1105,6 +1115,8 @@ int main(void)
 
             current_is_black = !current_is_black;
         }
+        if (to_pc)
+            continue;
 
         print_board(black, white, 0, black_white);
         update_led_matrix(black, white);
@@ -1134,7 +1146,8 @@ int main(void)
         screen_status(VGA_YELLOW);
         int from_usb;
         usb_key_flush();
-        wait_key_press(&from_usb, 0);
+        if (wait_key_press(&from_usb) == 0)
+            to_pc = 1;
     }
 
     return 0;

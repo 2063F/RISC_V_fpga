@@ -17,6 +17,9 @@
 //   7. BO during a game gets -06, SB during a game starts a new one
 //   8. level 4 (2 harts, depth 2): PI while the AI is thinking is answered
 //      before its move
+//   9. at the menu a lone MO is dropped without a word; then a game against
+//      the AI at level 1 from the matrix keyboard, and SB in the middle of it
+//      switches to PC mode at once
 //
 // In PC mode the UART must carry protocol lines only: each step takes the
 // next line and compares it whole, so any other output fails the test.
@@ -344,6 +347,25 @@ module tb_othello_rup;
         send("ED", 2);
         send("PI", 2);  expect("+PI");
 
+        // ---------------------------------------------------------------
+        step = 9;
+        $display("[9] SB during a game against a person");
+        press(1);                       // PC mode -> menu
+        skip_until(MENU_END);
+        send("MOd3", 4);                // no PC game: dropped, no PC mode
+        send("PI", 2);  expect("+PI");
+        press(1);                       // vs AI, level 1, you move first (Red)
+        skip_until("Your move (Red). Press a key (1-64) or type a square (e.g. d3).");
+        #2_000_000;
+        send("SB", 2);
+        next_line;  $display("  > %0s", got);
+        sq = got[15:0];
+        if (got[LW-1:32] !== 0 || got[31:16] !== "MO" ||
+            (sq !== "d3" && sq !== "c4" && sq !== "f5" && sq !== "e6"))
+            fail("first move after SB during a game");
+        send("ED", 2);
+        send("PI", 2);  expect("+PI");
+
         if (bad_ending != 0)
             fail("a line did not end in CR LF");
         #1_000_000;
@@ -352,7 +374,7 @@ module tb_othello_rup;
     end
 
     initial begin
-        #4_000_000_000;     // 4 s
+        #6_000_000_000;     // 6 s
         $display("\nFAIL: timed out at step %0d", step);
         $finish;
     end

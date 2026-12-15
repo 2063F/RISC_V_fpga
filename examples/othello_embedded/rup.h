@@ -42,11 +42,10 @@ void rup_init(void);
 // Takes the next queued game line; returns 0 if there is none.
 int rup_poll(RupEvent *ev);
 
-// 1 if a game line is waiting (it stays queued).
-int rup_pending(void);
-
-// Drops every queued game line.
-void rup_flush(void);
+// For use outside a PC game: 1 if an SB, SW or BO is waiting (it stays
+// queued, to start the PC game). Other game lines in front of it are dropped:
+// with no PC game on there is nothing for them to act on.
+int rup_start_pending(void);
 
 // Sends s followed by CR LF as one line, never mixed with the interrupt's
 // answers. s is a protocol line without its line end, e.g. "MOf5", "PA".
