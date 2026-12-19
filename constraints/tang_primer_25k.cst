@@ -27,40 +27,8 @@ IO_LOC "led[1]" D7;
 IO_PORT "led[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
 
 // --- 8x8 Matrix Keyboard ---
-// kbd_row[7:0] : 行を駆動する出力(アクティブLow)。PULL_MODE不要。
-// kbd_col[7:0] : 列を読み取る入力(アクティブLow)。内部プルアップを有効化。
-IO_LOC "kbd_row[0]" H1;
-IO_PORT "kbd_row[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
-IO_LOC "kbd_row[1]" K7;
-IO_PORT "kbd_row[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
-IO_LOC "kbd_row[2]" L7;
-IO_PORT "kbd_row[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
-IO_LOC "kbd_row[3]" L10;
-IO_PORT "kbd_row[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
-IO_LOC "kbd_row[4]" L9;
-IO_PORT "kbd_row[4]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
-IO_LOC "kbd_row[5]" J8;
-IO_PORT "kbd_row[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
-IO_LOC "kbd_row[6]" F7;
-IO_PORT "kbd_row[6]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
-IO_LOC "kbd_row[7]" J11;
-IO_PORT "kbd_row[7]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
-IO_LOC "kbd_col[0]" J10;
-IO_PORT "kbd_col[0]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
-IO_LOC "kbd_col[1]" F6;
-IO_PORT "kbd_col[1]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
-IO_LOC "kbd_col[2]" K8;
-IO_PORT "kbd_col[2]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
-IO_LOC "kbd_col[3]" K9;
-IO_PORT "kbd_col[3]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
-IO_LOC "kbd_col[4]" K10;
-IO_PORT "kbd_col[4]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
-IO_LOC "kbd_col[5]" L8;
-IO_PORT "kbd_col[5]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
-IO_LOC "kbd_col[6]" J7;
-IO_PORT "kbd_col[6]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
-IO_LOC "kbd_col[7]" H2;
-IO_PORT "kbd_col[7]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+// 外した (USB キーボードで置き換え)。旧ピンの H1, K7, L7, L10, L9, H2 は VGA に回した。
+// J8, F7, J11, J10, F6, K8, K9, K10, L8, J7 は空き。
 
 // --- 8x8 Bicolor Dot Matrix LED (Lite-On LTP-12188M-07: ANODE ROW / CATHODE COLUMN) ---
 // led_mat_row[7:0]   : row drive, active-high (anode). One row lit at a time.
@@ -126,16 +94,35 @@ IO_PORT "led_mat_col_r[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=16;
 IO_LOC "led_mat_col_r[7]" H5;
 IO_PORT "led_mat_col_r[7]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=16;
 
-// --- VGA (1 bit per color, resistor DAC) ---
-// vga_r/g/b      : ~270 ohm in series to VGA pins 1/2/3 (75 ohm load -> ~0.7 V).
+// --- VGA (4 bits per color = RGB444, binary-weighted resistor DAC) ---
+// vga_x[3] / [2] / [1] / [0]: 510 ohm / 1 k / 2 k / 4 k in series, the four
+// joined at VGA pin 1 (R) / 2 (G) / 3 (B) (75 ohm load -> ~0.7 V full scale).
 // vga_hsync/vsync: VGA pins 13/14, direct or ~100 ohm in series. Active-low.
 // R/G/B returns (pins 6/7/8) and sync ground (pin 10) go to board GND.
-IO_LOC "vga_r" G4;
-IO_PORT "vga_r" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
-IO_LOC "vga_g" J1;
-IO_PORT "vga_g" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
-IO_LOC "vga_b" E3;
-IO_PORT "vga_b" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_r[3]" L9;
+IO_PORT "vga_r[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_r[2]" L10;
+IO_PORT "vga_r[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_r[1]" L7;
+IO_PORT "vga_r[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_r[0]" K7;
+IO_PORT "vga_r[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_g[3]" H1;
+IO_PORT "vga_g[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_g[2]" G4;
+IO_PORT "vga_g[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_g[1]" J1;
+IO_PORT "vga_g[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_g[0]" E3;
+IO_PORT "vga_g[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_b[3]" H2;
+IO_PORT "vga_b[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_b[2]" H4;
+IO_PORT "vga_b[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_b[1]" J2;
+IO_PORT "vga_b[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "vga_b[0]" D1;
+IO_PORT "vga_b[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
 IO_LOC "vga_hsync" E1;
 IO_PORT "vga_hsync" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
 IO_LOC "vga_vsync" F2;

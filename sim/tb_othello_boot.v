@@ -28,9 +28,7 @@ module tb_othello_boot;
         .user_btn (user_btn),
         .led      (led),
         .uart_tx  (uart_tx_pin),
-        .uart_rx  (1'b1),
-        .kbd_row  (),
-        .kbd_col  (8'hFF)
+        .uart_rx  (1'b1)
     );
 
     task recv_byte;

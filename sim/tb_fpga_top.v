@@ -22,8 +22,7 @@ module tb_fpga_top;
         .rst_btn  (rst_btn),
         .user_btn (user_btn),
         .led      (led),
-        .uart_rx  (1'b1),  // UART RX line idle (high)
-        .kbd_col  (8'hFF)  // No keys pressed (columns pulled up)
+        .uart_rx  (1'b1)   // UART RX line idle (high)
     );
 
     // Clock generation: 50 MHz (20ns period)
