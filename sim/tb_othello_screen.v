@@ -15,8 +15,9 @@
 //      left, the prompt on row 29, and the four opening moves as hints
 //
 // The screen is in half-width katakana (codes 0xA1-0xDF). Expected strings
-// are written in UTF-8 (expect_text turns them into those codes), and each
-// screen is printed, as 30 lines of UTF-8 text.
+// are written as those codes, the text in a comment (Icarus Verilog mangles
+// non-ASCII string literals), and each screen is printed, as 30 lines of
+// UTF-8 text.
 // =============================================================================
 
 module tb_othello_screen;
@@ -179,30 +180,11 @@ module tb_othello_screen;
         end
     endfunction
 
-    // Row r holds u, a UTF-8 string of ASCII and half-width katakana
-    // (EF BD A1-BF, EF BE 80-9F -> codes 0xA1-0xDF)
-    task expect_text(input integer row, input [8*120-1:0] u);
-        reg [8*40-1:0] t;
-        integer k, n, b;
+    // Row r holds s (n character codes; katakana are 0xA1-0xDF)
+    task expect_row(input integer row, input [8*40-1:0] s, input integer n);
         begin
-            t = 0;
-            n = 0;
-            k = 119;
-            while (k >= 0) begin
-                b = u[8*k +: 8];
-                if (b == 8'hEF && k >= 2) begin
-                    b = (u[8*(k-1) +: 8] == 8'hBD) ? u[8*(k-2) +: 8]
-                                                  : u[8*(k-2) +: 8] + 8'h40;
-                    k = k - 2;
-                end
-                if (b != 0) begin                  // the literal's leading zeros
-                    t = {t[8*39-1:0], b[7:0]};
-                    n = n + 1;
-                end
-                k = k - 1;
-            end
-            if (!row_has(row, t, n)) begin
-                $display("FAIL: row %0d lacks \"%0s\"", row, u);
+            if (!row_has(row, s, n)) begin
+                $display("FAIL: row %0d lacks %h (%0d characters)", row, s, n);
                 errors = errors + 1;
             end
         end
@@ -224,10 +206,10 @@ module tb_othello_screen;
             $display("FAIL: the board is shown in the menu");
             errors = errors + 1;
         end
-        expect_text(3,  "ｵｾﾛ");
-        expect_text(6,  "1  AI ﾄ ﾀｲｾﾝ  ﾚﾍﾞﾙ1 ｾｯﾀｲ (ｺﾄﾞﾓﾑｹ)");
-        expect_text(12, "7  ﾌﾀﾘﾃﾞ ﾀｲｾﾝ");
-        expect_text(16, "10  ﾚﾍﾞﾙ5･6ﾉ 1ﾃﾉ ｼﾞｶﾝ: 3ﾋﾞｮｳ");
+        expect_row(3, {8'hB5, 8'hBE, 8'hDB}, 3);   // ｵｾﾛ
+        expect_row(6, {8'h31, 8'h20, 8'h20, 8'h41, 8'h49, 8'h20, 8'hC4, 8'h20, 8'hC0, 8'hB2, 8'hBE, 8'hDD, 8'h20, 8'h20, 8'hDA, 8'hCD, 8'hDE, 8'hD9, 8'h31, 8'h20, 8'hBE, 8'hAF, 8'hC0, 8'hB2, 8'h20, 8'h28, 8'hBA, 8'hC4, 8'hDE, 8'hD3, 8'hD1, 8'hB9, 8'h29}, 33);   // 1  AI ﾄ ﾀｲｾﾝ  ﾚﾍﾞﾙ1 ｾｯﾀｲ (ｺﾄﾞﾓﾑｹ)
+        expect_row(12, {8'h37, 8'h20, 8'h20, 8'hCC, 8'hC0, 8'hD8, 8'hC3, 8'hDE, 8'h20, 8'hC0, 8'hB2, 8'hBE, 8'hDD}, 13);   // 7  ﾌﾀﾘﾃﾞ ﾀｲｾﾝ
+        expect_row(16, {8'h31, 8'h30, 8'h20, 8'h20, 8'hDA, 8'hCD, 8'hDE, 8'hD9, 8'h35, 8'hA5, 8'h36, 8'hC9, 8'h20, 8'h31, 8'hC3, 8'hC9, 8'h20, 8'hBC, 8'hDE, 8'hB6, 8'hDD, 8'h3A, 8'h20, 8'h33, 8'hCB, 8'hDE, 8'hAE, 8'hB3}, 28);   // 10  ﾚﾍﾞﾙ5･6ﾉ 1ﾃﾉ ｼﾞｶﾝ: 3ﾋﾞｮｳ
 
         // 2. Key 1: level 1, you (Red) move first
         key = 7'd1;
@@ -244,7 +226,7 @@ module tb_othello_screen;
             $display("FAIL: Red / Green but black and white stones");
             errors = errors + 1;
         end
-        expect_text(0,  "ｵｾﾛ");
+        expect_row(0, {8'hB5, 8'hBE, 8'hDB}, 3);   // ｵｾﾛ
         for (j = 0; j < 8; j = j + 1) begin
             if (vga.text_mem[15 + 7 * j][7:0] != "a" + j) begin
                 $display("FAIL: no %c over column %0d", "a" + j, j);
@@ -255,16 +237,16 @@ module tb_othello_screen;
                 errors = errors + 1;
             end
         end
-        expect_text(10, "ﾚﾍﾞﾙ 1");
-        expect_text(11, "ｾｯﾀｲ");
-        expect_text(12, "(ｺﾄﾞﾓﾑｹ)");
-        expect_text(18, "ｾｲｾｷ");
-        expect_text(19, "ﾀｲｾﾝ  0");
-        expect_text(25, "-");
-        expect_text(3,  ">ｱｶ ｱﾅﾀ");
-        expect_text(4,  "2ｺ");
-        expect_text(7,  "ﾐﾄﾞﾘ AI");
-        expect_text(29, "ｱﾅﾀﾉ ﾊﾞﾝﾃﾞｽ (ｱｶ)｡ USB ｷｰﾎﾞｰﾄﾞﾃﾞ");
+        expect_row(10, {8'hDA, 8'hCD, 8'hDE, 8'hD9, 8'h20, 8'h31}, 6);   // ﾚﾍﾞﾙ 1
+        expect_row(11, {8'hBE, 8'hAF, 8'hC0, 8'hB2}, 4);   // ｾｯﾀｲ
+        expect_row(12, {8'h28, 8'hBA, 8'hC4, 8'hDE, 8'hD3, 8'hD1, 8'hB9, 8'h29}, 8);   // (ｺﾄﾞﾓﾑｹ)
+        expect_row(18, {8'hBE, 8'hB2, 8'hBE, 8'hB7}, 4);   // ｾｲｾｷ
+        expect_row(19, {8'hC0, 8'hB2, 8'hBE, 8'hDD, 8'h20, 8'h20, 8'h30}, 7);   // ﾀｲｾﾝ  0
+        expect_row(25, {8'h2D}, 1);   // -
+        expect_row(3, {8'h3E, 8'hB1, 8'hB6, 8'h20, 8'hB1, 8'hC5, 8'hC0}, 7);   // >ｱｶ ｱﾅﾀ
+        expect_row(4, {8'h32, 8'hBA}, 2);   // 2ｺ
+        expect_row(7, {8'hD0, 8'hC4, 8'hDE, 8'hD8, 8'h20, 8'h41, 8'h49}, 7);   // ﾐﾄﾞﾘ AI
+        expect_row(29, {8'hB1, 8'hC5, 8'hC0, 8'hC9, 8'h20, 8'hCA, 8'hDE, 8'hDD, 8'hC3, 8'hDE, 8'hBD, 8'h20, 8'h28, 8'hB1, 8'hB6, 8'h29, 8'hA1, 8'h20, 8'h55, 8'h53, 8'h42, 8'h20, 8'hB7, 8'hB0, 8'hCE, 8'hDE, 8'hB0, 8'hC4, 8'hDE, 8'hC3, 8'hDE}, 31);   // ｱﾅﾀﾉ ﾊﾞﾝﾃﾞｽ (ｱｶ)｡ USB ｷｰﾎﾞｰﾄﾞﾃﾞ
         if (hint_bitmap !== ((64'h1 << 19) | (64'h1 << 26) | (64'h1 << 37) | (64'h1 << 44))) begin
             $display("FAIL: hints %h, expected d3 c4 f5 e6", hint_bitmap);
             errors = errors + 1;
