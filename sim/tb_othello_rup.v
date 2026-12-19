@@ -221,7 +221,7 @@ module tb_othello_rup;
     localparam [8*66-1:0] BO_FORCED =
         "BO0000000000000000000002000002200000021100000100000010000000000000";
     localparam [LW-1:0] MENU_END =
-        "Keys 1-12 on the matrix, F1-F12 or 1-9 and 0 on a USB keyboard.";
+        "Choose with F1-F12, or the number keys 1-9 and 0, on a USB keyboard.";
 
     reg [15:0] sq;
 
