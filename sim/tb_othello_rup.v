@@ -357,7 +357,7 @@ module tb_othello_rup;
         send("MOd3", 4);                // no PC game: dropped, no PC mode
         send("PI", 2);  expect("+PI");
         press(1);                       // vs AI, level 1, you move first (Red)
-        skip_until("Your move (Red). Press a key (1-64) or type a square (e.g. d3).");
+        skip_until("Your move (Red). Type a square on the USB keyboard (e.g. d3).");
         #2_000_000;
         send("SB", 2);
         next_line;  $display("  > %0s", got);
