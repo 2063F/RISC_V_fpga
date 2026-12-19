@@ -37,8 +37,10 @@
 //                 sides called Red / Green; 0 after reset = black and white)
 //   0x8000_0050 : VGA last move: bit 6 = valid, bits 5:0 = square (red dot)
 //   0x8000_1000 - 0x8000_1FFF : VGA text, write only: byte at
-//                 0x8000_1000 + row * 128 + column (80 x 30), bits 6:0 the
-//                 character, bit 7 = yellow (see vga_board.v)
+//                 0x8000_1000 + row * 128 + column (80 x 30), the character
+//                 code (ASCII 0x20-0x7E, half-width katakana 0xA1-0xDF, see
+//                 vga_board.v), drawn white
+//   0x8000_2000 - 0x8000_2FFF : the same, drawn yellow
 //
 // read_data is registered: it answers the address one clock later. The CPU
 // samples external load data in the load's second (data) cycle with the
@@ -76,7 +78,7 @@ module board_io (
     output reg  [6:0]  vga_last_move,
     output reg         vga_text_we,
     output reg  [11:0] vga_text_waddr,
-    output reg  [7:0]  vga_text_wdata
+    output reg  [8:0]  vga_text_wdata    // bit 8 = yellow, 7:0 = character
 );
 
     localparam [31:0] LED_ADDR          = 32'h8000_0020;
@@ -93,6 +95,7 @@ module board_io (
     localparam [31:0] VGA_CTRL_ADDR     = 32'h8000_004C;
     localparam [31:0] VGA_LAST_ADDR     = 32'h8000_0050;
     localparam [19:0] VGA_TEXT_PAGE     = 20'h8000_1;     // 0x8000_1000 - 0x8000_1FFF
+    localparam [19:0] VGA_TEXT_HI_PAGE  = 20'h8000_2;     // 0x8000_2000 - 0x8000_2FFF (yellow)
 
     // The store, a clock late (see the top of this file). Stores never stall
     // in the CPU, so write_en is a single-cycle pulse.
@@ -112,9 +115,10 @@ module board_io (
     // Text RAM writes go straight on to vga_board (its write port is registered
     // there, a clock later again; nothing reads the text back)
     always @(posedge clk) begin
-        vga_text_we    <= rst_n && wr_q && (waddr_q[31:12] == VGA_TEXT_PAGE);
+        vga_text_we    <= rst_n && wr_q && (waddr_q[31:12] == VGA_TEXT_PAGE ||
+                                            waddr_q[31:12] == VGA_TEXT_HI_PAGE);
         vga_text_waddr <= waddr_q[11:0];
-        vga_text_wdata <= wdata_q[7:0];
+        vga_text_wdata <= {waddr_q[31:12] == VGA_TEXT_HI_PAGE, wdata_q[7:0]};
     end
 
     // The pop is registered as well: combinational, it ran into

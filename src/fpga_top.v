@@ -78,7 +78,7 @@ module fpga_top #(
     wire [6:0]  vga_last_move;
     wire        vga_text_we;
     wire [11:0] vga_text_waddr;
-    wire [7:0]  vga_text_wdata;
+    wire [8:0]  vga_text_wdata;
     wire        usbkey_valid;
     wire [5:0]  usbkey_index;
     wire        usbkey_connected;

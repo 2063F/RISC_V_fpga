@@ -35,13 +35,13 @@ module tb_vga_board;
     reg        red_green   = 1'b0;
     reg        text_we     = 1'b0;
     reg [11:0] text_waddr  = 12'd0;
-    reg [7:0]  text_wdata  = 8'd0;
+    reg [8:0]  text_wdata  = 9'd0;
 
     // One character into the text RAM, as board_io would write it
     task put_char;
         input [4:0] row;
         input [6:0] col;
-        input [7:0] ch;
+        input [8:0] ch;
         begin
             @(posedge clk);
             text_waddr <= {row, col};
@@ -88,10 +88,12 @@ module tb_vga_board;
         #55;
         rst_n = 1;
         // Text: 'A' at row 0 column 1 (white), 'H' at row 29 column 2
-        // (yellow), and 'A' at row 5 column 20, under the board.
-        put_char(5'd0,  7'd1,  8'h41);
-        put_char(5'd29, 7'd2,  8'hC8);
-        put_char(5'd5,  7'd20, 8'h41);
+        // (yellow, bit 8), katakana 'a' (0xB1) at row 29 column 4, and 'A'
+        // at row 5 column 20, under the board.
+        put_char(5'd0,  7'd1,  9'h041);
+        put_char(5'd29, 7'd2,  9'h148);
+        put_char(5'd29, 7'd4,  9'h0B1);
+        put_char(5'd5,  7'd20, 9'h041);
 
         // ---- HSYNC: 96 px low, 800 px period ----
         @(negedge vga_hsync); t_hfall1 = $time;
@@ -143,6 +145,9 @@ module tb_vga_board;
         check_pixel(10'd124, 10'd436, 12'h0F0, "a8 empty (green)");
         check_pixel(10'd516, 10'd436, 12'hFFF, "h8 white");
         check_pixel(10'd16,  10'd464, 12'hFF0, "H row 0 lit (yellow)");
+        // Katakana 'a', line 2 = 7 pixels from the left (BDF FE)
+        check_pixel(10'd32,  10'd466, 12'hFFF, "kana a line 2 left");
+        check_pixel(10'd39,  10'd466, 12'h000, "kana a line 2 right");
         check_pixel(10'd124, 10'd470, 12'h000, "below board");
         check_pixel(10'd700, 10'd100, 12'h000, "h blanking (next frame)");
 

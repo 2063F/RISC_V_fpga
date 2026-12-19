@@ -102,19 +102,20 @@
 #define TIMED       (-1)
 
 typedef struct {
-    const char *name;
+    const char *name;       // on the UART
+    const char *kana;       // on the screen, without the number
     WeakPick pick;
     int depth;
     int harts;
 } LevelDef;
 
 static const LevelDef levels[LEVEL_COUNT] = {
-    { "1 Settai (for kids)", PICK_WORST,  0,     1 },
-    { "2 Easy",              PICK_RANDOM, 0,     1 },
-    { "3 Medium",            PICK_GOOD,   0,     1 },
-    { "4 Hard",              PICK_GOOD,   2,     2 },
-    { "5 Expert",            PICK_GOOD,   TIMED, 2 },
-    { "6 Expert, 1 hart",    PICK_GOOD,   TIMED, 1 },
+    { "1 Settai (for kids)", "ｾｯﾀｲ (ｺﾄﾞﾓﾑｹ)", PICK_WORST,  0,     1 },
+    { "2 Easy",              "ｶﾝﾀﾝ",          PICK_RANDOM, 0,     1 },
+    { "3 Medium",            "ﾌﾂｳ",           PICK_GOOD,   0,     1 },
+    { "4 Hard",              "ﾑｽﾞｶｼｲ",        PICK_GOOD,   2,     2 },
+    { "5 Expert",            "ｴｷｽﾊﾟｰﾄ",       PICK_GOOD,   TIMED, 2 },
+    { "6 Expert, 1 hart",    "ｴｷｽﾊﾟｰﾄ 1ﾊｰﾄ",  PICK_GOOD,   TIMED, 1 },
 };
 
 // Time per move of the timed levels, chosen in the menu (key 10). 50 s keeps
@@ -147,6 +148,14 @@ static const char *side_name(int is_black)
     if (black_white)
         return is_black ? "Black" : "White";
     return is_black ? "Red" : "Green";
+}
+
+// The same for the screen
+static const char *side_kana(int is_black)
+{
+    if (black_white)
+        return is_black ? "ｸﾛ" : "ｼﾛ";
+    return is_black ? "ｱｶ" : "ﾐﾄﾞﾘ";
 }
 
 // Random numbers for levels 1-3. There is no timer, so entropy comes from
@@ -399,62 +408,68 @@ static void print_result(Bitboard black, Bitboard white)
 // -----------------------------------------------------------------------------
 // The VGA screen (see vga.h for the layout)
 // -----------------------------------------------------------------------------
-// Lines are built here and then sent to the UART, the screen or both.
+// Lines are built here and then sent to the UART, the screen or both. The
+// UART is in English (line, l_*) and the screen in katakana (vline, v_*):
+// UTF-8, up to 3 bytes a column (see vga.h).
 static char line[84];
 static int  line_len;
+static char vline[244];
+static int  vline_len;
 
-static __attribute__((noinline)) void l_clear(void)
+static __attribute__((noinline)) int b_str(char *b, int n, int max, const char *s)
 {
-    line_len = 0;
-    line[0] = '\0';
+    while (*s && n < max)
+        b[n++] = *s++;
+    b[n] = '\0';
+    return n;
 }
 
-static __attribute__((noinline)) void l_str(const char *s)
+static __attribute__((noinline)) int b_int(char *b, int n, int max, int v)
 {
-    while (*s && line_len < 80)
-        line[line_len++] = *s++;
-    line[line_len] = '\0';
-}
-
-static __attribute__((noinline)) void l_int(int v)
-{
-    char b[12];
-    int n = 0;
+    char d[12];
+    int k = 0;
     unsigned u = v < 0 ? 0u - (unsigned)v : (unsigned)v;
     do {
-        b[n++] = (char)('0' + u % 10u);
+        d[k++] = (char)('0' + u % 10u);
         u /= 10u;
     } while (u);
     if (v < 0)
-        b[n++] = '-';
-    while (n > 0 && line_len < 80)
-        line[line_len++] = b[--n];
-    line[line_len] = '\0';
+        d[k++] = '-';
+    while (k > 0 && n < max)
+        b[n++] = d[--k];
+    b[n] = '\0';
+    return n;
 }
+
+static void l_clear(void)         { line_len = 0; line[0] = '\0'; }
+static void l_str(const char *s)  { line_len = b_str(line, line_len, 80, s); }
+static void l_int(int v)          { line_len = b_int(line, line_len, 80, v); }
+static void v_clear(void)         { vline_len = 0; vline[0] = '\0'; }
+static void v_str(const char *s)  { vline_len = b_str(vline, vline_len, 240, s); }
+static void v_int(int v)          { vline_len = b_int(vline, vline_len, 240, v); }
 
 // Seconds with three decimals, from milliseconds
-static void l_secs(uint32_t ms)
+static void v_secs(uint32_t ms)
 {
-    l_int((int)(ms / 1000u));
+    v_int((int)(ms / 1000u));
     char frac[5] = { '.', (char)('0' + ms / 100u % 10u), (char)('0' + ms / 10u % 10u),
                      (char)('0' + ms % 10u), '\0' };
-    l_str(frac);
+    v_str(frac);
 }
 
-// The line to the UART, and to the screen at (col, row) unless row < 0
+// line to the UART, and vline to the screen at (col, row)
 static __attribute__((noinline)) void l_say(int col, int row, int attr)
 {
     uart_print(line);
     uart_print("\n");
-    if (row >= 0)
-        vga_puts(col, row, line, attr);
+    vga_puts(col, row, vline, attr);
 }
 
-// The status line at the bottom of the screen (row 29)
+// vline as the status line at the bottom of the screen (row 29)
 static __attribute__((noinline)) void screen_status(int attr)
 {
     vga_blank(0, VGA_ROWS - 1, VGA_COLS);
-    vga_puts(0, VGA_ROWS - 1, line, attr);
+    vga_puts(0, VGA_ROWS - 1, vline, attr);
 }
 
 // Left panel: both sides with their disc counts, the one to move marked
@@ -463,21 +478,21 @@ static void screen_counts(Bitboard black, Bitboard white, int to_move_black, int
     for (int side = 1; side >= 0; side--) {
         int row = side ? 3 : 7;
         int to_move = !game_over && (side == to_move_black);
-        l_clear();
-        l_str(to_move ? ">" : " ");
-        l_str(side_name(side));
+        v_clear();
+        v_str(to_move ? ">" : " ");
+        v_str(side_kana(side));
         if (rup_active)
-            l_str(side == rup_cpu_black ? " AI" : " PC");
+            v_str(side == rup_cpu_black ? " AI" : " PC");
         else if (!two_players)
-            l_str(side == human_black ? " You" : " AI");
+            v_str(side == human_black ? " ｱﾅﾀ" : " AI");
         vga_blank(0, row, 12);
-        vga_puts(0, row, line, to_move ? VGA_YELLOW : 0);
-        l_clear();
-        l_str(" ");
-        l_int(popcount(side ? black : white));
-        l_str(" discs");
+        vga_puts(0, row, vline, to_move ? VGA_YELLOW : 0);
+        v_clear();
+        v_str(" ");
+        v_int(popcount(side ? black : white));
+        v_str("ｺ");
         vga_blank(0, row + 1, 12);
-        vga_puts(0, row + 1, line, 0);
+        vga_puts(0, row + 1, vline, 0);
     }
 }
 
@@ -486,26 +501,26 @@ static void screen_last_move(int is_black, int sq, const SearchResult *ai, uint3
 {
     for (int row = 3; row <= 8; row++)
         vga_blank(68, row, 12);
-    vga_puts(68, 3, "Last move", VGA_YELLOW);
+    vga_puts(68, 3, "ﾁｮｸｾﾞﾝﾉ ﾃ", VGA_YELLOW);
     char buf[3];
     square_to_str(sq, buf);
-    l_clear();
-    l_str(side_name(is_black));
-    l_str(" ");
-    l_str(buf);
-    vga_puts(68, 4, line, 0);
+    v_clear();
+    v_str(side_kana(is_black));
+    v_str(" ");
+    v_str(buf);
+    vga_puts(68, 4, vline, 0);
     if (ai && ai->depth_reached > 0 && levels[rup_active ? rup_level : level].depth != 0) {
-        l_clear();
-        l_str("depth ");
-        l_int(ai->depth_reached);
-        l_str(ai->partial ? "+" : "");
-        vga_puts(68, 6, line, 0);
+        v_clear();
+        v_str("ﾖﾐ ");
+        v_int(ai->depth_reached);
+        v_str(ai->partial ? "+" : "");
+        vga_puts(68, 6, vline, 0);
     }
     if (ai) {
-        l_clear();
-        l_secs(ms);
-        l_str(" s");
-        vga_puts(68, 7, line, 0);
+        v_clear();
+        v_secs(ms);
+        v_str("ﾋﾞｮｳ");
+        vga_puts(68, 7, vline, 0);
     }
     vga_last_move(sq);
 }
@@ -514,58 +529,59 @@ static void screen_last_move(int is_black, int sq, const SearchResult *ai, uint3
 // totals of print_result; draws count as games, not wins)
 static void screen_stats(void)
 {
-    static const char *const label[3] = { "Win   ", "Lose  ", "Draw  " };
+    static const char *const label[3] = { "ｶﾁ    ", "ﾏｹ    ", "ﾋｷﾜｹ  " };
     const LevelStats *st = &stats.lv[level];
     uint32_t n[3] = { st->wins, st->losses, st->draws };
     uint32_t games = n[0] + n[1] + n[2];
     for (int row = 18; row <= 25; row++)
         vga_blank(0, row, 10);
-    vga_puts(0, 18, "Record", VGA_YELLOW);
-    l_clear();
-    l_str("Games ");
-    l_int((int)games);
-    vga_puts(0, 19, line, 0);
+    vga_puts(0, 18, "ｾｲｾｷ", VGA_YELLOW);
+    v_clear();
+    v_str("ﾀｲｾﾝ  ");
+    v_int((int)games);
+    vga_puts(0, 19, vline, 0);
     for (int i = 0; i < 3; i++) {
-        l_clear();
-        l_str(label[i]);
-        l_int((int)n[i]);
-        vga_puts(0, 20 + i, line, 0);
+        v_clear();
+        v_str(label[i]);
+        v_int((int)n[i]);
+        vga_puts(0, 20 + i, vline, 0);
     }
-    vga_puts(0, 24, "Win rate", 0);
-    l_clear();
+    vga_puts(0, 24, "ｼｮｳﾘﾂ", 0);
+    v_clear();
     if (games) {
         uint32_t rate10 = (n[0] * 1000u + games / 2u) / games;
-        l_int((int)(rate10 / 10u));
-        l_str(".");
-        l_int((int)(rate10 % 10u));
-        l_str("%");
+        v_int((int)(rate10 / 10u));
+        v_str(".");
+        v_int((int)(rate10 % 10u));
+        v_str("%");
     } else {
-        l_str("-");
+        v_str("-");
     }
-    vga_puts(0, 25, line, 0);
+    vga_puts(0, 25, vline, 0);
 }
 
 // s word-wrapped into the left panel (columns 0-9) from row on; returns the
 // next row
 static int panel_text(int row, const char *s)
 {
-    while (*s) {
+    for (;;) {
         while (*s == ' ')
             s++;
-        int n = 0, cut = 0;
-        while (s[n] && n < 10) {
-            n++;
-            if (s[n] == ' ' || s[n] == '\0')
-                cut = n;
+        if (*s == '\0')
+            return row;
+        // Up to 10 characters, cut after the last whole word that fits
+        const char *p = s, *cut = 0;
+        for (int n = 0; *p && n < 10; n++) {
+            vga_next(&p);
+            if (*p == ' ' || *p == '\0')
+                cut = p;
         }
         if (cut == 0)
-            cut = n;
-        for (int i = 0; i < cut; i++)
-            vga_putc(i, row, s[i], 0);
-        s += cut;
+            cut = p;
+        for (int col = 0; s < cut; col++)
+            vga_putc(col, row, vga_next(&s), 0);
         row++;
     }
-    return row;
 }
 
 // The empty board of a new game: the title, the coordinates and the game
@@ -576,7 +592,7 @@ static void screen_new_game(void)
     vga_hints(0);
     vga_last_move(-1);
     vga_show_board(1, !black_white);
-    vga_puts(0, 0, "OTHELLO", VGA_YELLOW);
+    vga_puts(0, 0, "ｵｾﾛ", VGA_YELLOW);
     // a-h on row 0 over the middle of each column (x 96 + 56 c + 28 is text
     // column 15 + 7 c), 1-8 in column 10 beside each row (y 16 + 56 r + 28,
     // in text row (44 + 56 r) / 16)
@@ -586,22 +602,23 @@ static void screen_new_game(void)
     }
     // The game, in the left panel under the disc counts
     if (two_players && !rup_active) {
-        panel_text(10, "Two players");
+        panel_text(10, "ﾌﾀﾘﾃﾞ ﾀｲｾﾝ");
     } else {
         int lv = rup_active ? rup_level : level;
-        l_clear();
-        l_str("Level ");
-        l_int(lv + 1);
-        vga_puts(0, 10, line, 0);
-        int row = panel_text(11, levels[lv].name + 2);      // the name without "N "
+        v_clear();
+        v_str("ﾚﾍﾞﾙ ");
+        v_int(lv + 1);
+        vga_puts(0, 10, vline, 0);
+        int row = panel_text(11, levels[lv].kana);
         if (levels[lv].depth == TIMED) {
-            l_clear();
-            l_int(think_choices[think_idx]);
-            l_str(" s/move");
-            vga_puts(0, row++, line, 0);
+            v_clear();
+            v_str("1ﾃ ");
+            v_int(think_choices[think_idx]);
+            v_str("ﾋﾞｮｳ");
+            vga_puts(0, row++, vline, 0);
         }
         if (rup_active)
-            panel_text(row + 1, "PC over UART (RUP)");
+            panel_text(row + 1, "PC ﾀｲｾﾝ (UART)");
         else
             screen_stats();
     }
@@ -634,7 +651,7 @@ static int setup_game(void)
         // The same lines on the UART and, as a full screen of text, the VGA
         vga_show_board(0, 0);
         vga_clear();
-        vga_puts(36, 3, "OTHELLO", VGA_YELLOW);
+        vga_puts(38, 3, "ｵｾﾛ", VGA_YELLOW);
         uart_print("\n=== New game ===\n");
         int row = 6;
         for (int i = 0; i < LEVEL_COUNT; i++) {
@@ -643,45 +660,81 @@ static int setup_game(void)
             l_int(i + 1);
             l_str("  vs AI, level ");
             l_str(levels[i].name);
+            v_clear();
+            v_str("  ");
+            v_int(i + 1);
+            v_str("  AI ﾄ ﾀｲｾﾝ  ﾚﾍﾞﾙ");
+            v_int(i + 1);
+            v_str(" ");
+            v_str(levels[i].kana);
             l_say(14, row++, 0);
         }
         l_clear();
         l_str("  7  Two players");
+        v_clear();
+        v_str("  7  ﾌﾀﾘﾃﾞ ﾀｲｾﾝ");
         l_say(14, row++, 0);
         row++;
         l_clear();
         l_str("  8  Against the AI you move: ");
         l_str(human_black ? "first" : "second");
+        v_clear();
+        v_str("  8  AI ﾄﾉ ﾀｲｾﾝﾃﾞ ｱﾅﾀﾊ: ");
+        v_str(human_black ? "ｾﾝﾃ" : "ｺﾞﾃ");
         l_say(14, row++, 0);
         l_clear();
         l_str("  9  Sides: ");
         l_str(black_white ? "Black / White" : "Red / Green");
+        v_clear();
+        v_str("  9  ｲｼﾉ ｲﾛ: ");
+        v_str(black_white ? "ｸﾛ / ｼﾛ" : "ｱｶ / ﾐﾄﾞﾘ");
         l_say(14, row++, 0);
         l_clear();
         l_str(" 10  Time per move at levels 5 and 6: ");
         l_int(think_choices[think_idx]);
         l_str(" s");
+        v_clear();
+        v_str(" 10  ﾚﾍﾞﾙ5･6ﾉ 1ﾃﾉ ｼﾞｶﾝ: ");
+        v_int(think_choices[think_idx]);
+        v_str("ﾋﾞｮｳ");
         l_say(14, row++, 0);
         l_clear();
         l_str(" 11  PC over UART (RUP)");
+        v_clear();
+        v_str(" 11  PC ﾄ UART ﾃﾞ ﾀｲｾﾝ (RUP)");
         l_say(14, row++, 0);
         l_clear();
         l_str(" 12  Level against the PC: ");
         l_str(levels[rup_level].name);
+        v_clear();
+        v_str(" 12  PC ﾄﾉ ﾀｲｾﾝﾉ ﾚﾍﾞﾙ: ");
+        v_int(rup_level + 1);
+        v_str(" ");
+        v_str(levels[rup_level].kana);
         l_say(14, row++, 0);
         row++;
         l_clear();
         l_str("(other keys: ");
+        v_clear();
+        v_str("(ﾎｶﾉ ｷｰ: ");
         if (two_players) {
             l_str("two players)");
+            v_str("ﾌﾀﾘﾃﾞ ﾀｲｾﾝ)");
         } else {
             l_str("vs AI, level ");
             l_str(levels[level].name);
             l_str(")");
+            v_str("AI ﾄ ﾀｲｾﾝ  ﾚﾍﾞﾙ");
+            v_int(level + 1);
+            v_str(" ");
+            v_str(levels[level].kana);
+            v_str(")");
         }
         l_say(14, row++, VGA_YELLOW);
         l_clear();
         l_str("Choose with F1-F12, or the number keys 1-9 and 0, on a USB keyboard.");
+        v_clear();
+        v_str("USB ｷｰﾎﾞｰﾄﾞﾉ F1-F12 ｶ ｽｳｼﾞｷｰ 1-9･0 ﾃﾞ ｴﾗﾝﾃﾞｸﾀﾞｻｲ｡");
         l_say(8, 26, 0);
 
         int from_usb;
@@ -830,8 +883,8 @@ static int key_pressed(void)
 
 static void rup_status(const char *s)
 {
-    l_clear();
-    l_str(s);
+    v_clear();
+    v_str(s);
     screen_status(VGA_YELLOW);
 }
 
@@ -845,16 +898,16 @@ static void rup_show(Bitboard black, Bitboard white, int to_move_black, int game
 static void rup_note(int is_black, const char *s)
 {
     vga_blank(68, 10, 12);
-    l_clear();
-    l_str(side_name(is_black));
-    l_str(s);
-    vga_puts(68, 10, line, VGA_YELLOW);
+    v_clear();
+    v_str(side_kana(is_black));
+    v_str(s);
+    vga_puts(68, 10, vline, VGA_YELLOW);
 }
 
 static void rup_session(void)
 {
-    static const char wait_game[] = "PC mode (RUP): waiting for SB / SW from the PC."
-                                    " Any key: back to the menu.";
+    static const char wait_game[] = "PC ﾀｲｾﾝ (RUP): PC ｶﾗﾉ SB / SW ｦ ﾏｯﾃｲﾏｽ｡"
+                                    "  ｷｰ: ﾒﾆｭｰﾆ ﾓﾄﾞﾙ";
     Bitboard black = INIT_BLACK, white = INIT_WHITE;
     Bitboard bo_black = 0, bo_white = 0;
     int have_bo = 0;            // a BO came: the next game starts from that board
@@ -880,13 +933,13 @@ static void rup_session(void)
                     // the end.
                     state = RUP_WAIT_OPP;
                     rup_show(black, white, me, 1);
-                    rup_status("No moves left: waiting for EB / EW / ED from the PC.");
+                    rup_status("ﾄﾞﾁﾗﾓ ｳﾃﾅｲ: PC ｶﾗﾉ EB / EW / ED ｦ ﾏｯﾃｲﾏｽ｡");
                     continue;
                 }
                 rup_send("PA");
-                rup_note(me, " passed");
+                rup_note(me, " ﾊﾟｽ");
             } else {
-                rup_status("AI is thinking...");
+                rup_status("AI ｶﾞ ｶﾝｶﾞｴﾃｲﾏｽ...");
                 uint32_t ms;
                 SearchResult res = ai_think(black, white, me, rup_level, &ms);
                 Bitboard newP, newO;
@@ -901,7 +954,7 @@ static void rup_session(void)
             }
             state = RUP_WAIT_OPP;
             rup_show(black, white, !me, 0);
-            rup_status("Waiting for the PC's move.");
+            rup_status("PC ﾉ ﾃｦ ﾏｯﾃｲﾏｽ｡");
             continue;
         }
 
@@ -931,7 +984,7 @@ static void rup_session(void)
             } else {
                 state = RUP_WAIT_OPP;
                 rup_show(black, white, 1, 0);
-                rup_status("Waiting for the PC's move.");
+                rup_status("PC ﾉ ﾃｦ ﾏｯﾃｲﾏｽ｡");
             }
             break;
 
@@ -963,7 +1016,7 @@ static void rup_session(void)
                 rup_send("-06");
                 break;
             }
-            rup_note(!rup_cpu_black, " passed");
+            rup_note(!rup_cpu_black, " ﾊﾟｽ");
             state = RUP_MY_TURN;
             break;
 
@@ -985,16 +1038,16 @@ static void rup_session(void)
                 break;
             state = RUP_IDLE;
             rup_show(black, white, 0, 1);
-            l_clear();
-            l_str("Game over: ");
+            v_clear();
+            v_str("ｼｭｳｷｮｸ: ");
             if (ev.type == RUP_EV_ED) {
-                l_str("draw.");
+                v_str("ﾋｷﾜｹ｡");
             } else {
                 int winner_black = ev.type == RUP_EV_EB;
-                l_str(side_name(winner_black));
-                l_str(winner_black == rup_cpu_black ? " (AI) wins." : " (PC) wins.");
+                v_str(side_kana(winner_black));
+                v_str(winner_black == rup_cpu_black ? " (AI) ﾉ ｶﾁ｡" : " (PC) ﾉ ｶﾁ｡");
             }
-            l_str("  Waiting for SB / SW. Any key: menu.");
+            v_str("  SB / SW ｦ ﾏｯﾃｲﾏｽ｡ ｷｰ: ﾒﾆｭｰ");
             screen_status(VGA_YELLOW);
             break;
         }
@@ -1045,10 +1098,10 @@ int main(void)
                 }
                 printf("%s has no legal move. Pass.\n", side_name(!current_is_black));
                 vga_blank(68, 10, 12);
-                l_clear();
-                l_str(side_name(!current_is_black));
-                l_str(" passed");
-                vga_puts(68, 10, line, VGA_YELLOW);
+                v_clear();
+                v_str(side_kana(!current_is_black));
+                v_str(" ﾊﾟｽ");
+                vga_puts(68, 10, vline, VGA_YELLOW);
                 continue;
             }
 
@@ -1063,16 +1116,24 @@ int main(void)
 
             if (human_turn) {
                 l_clear();
+                v_clear();
                 if (two_players) {
                     l_str(side_name(current_is_black));
                     l_str(" to move.");
+                    v_str(side_kana(current_is_black));
+                    v_str("ﾉ ﾊﾞﾝﾃﾞｽ｡");
                 } else {
                     l_str("Your move (");
                     l_str(side_name(current_is_black));
                     l_str(").");
+                    v_str("ｱﾅﾀﾉ ﾊﾞﾝﾃﾞｽ (");
+                    v_str(side_kana(current_is_black));
+                    v_str(")｡");
                 }
                 l_str(" Type a square on the USB keyboard (e.g. d3).");
-                l_say(0, -1, 0);
+                v_str(" USB ｷｰﾎﾞｰﾄﾞﾃﾞ ﾏｽｦ ｳﾁｺﾝﾃﾞｸﾀﾞｻｲ (ﾚｲ: d3)");
+                uart_print(line);
+                uart_print("\n");
                 screen_status(VGA_YELLOW);
                 int sq = read_move(moves);
                 if (sq < 0) {
@@ -1093,7 +1154,12 @@ int main(void)
                 l_str("AI (");
                 l_str(side_name(current_is_black));
                 l_str(") is thinking...");
-                l_say(0, -1, 0);
+                uart_print(line);
+                uart_print("\n");
+                v_clear();
+                v_str("AI (");
+                v_str(side_kana(current_is_black));
+                v_str(") ｶﾞ ｶﾝｶﾞｴﾃｲﾏｽ...");
                 screen_status(0);
                 uint32_t ms;
                 SearchResult res = ai_think(black, white, current_is_black, level, &ms);
@@ -1129,21 +1195,21 @@ int main(void)
         vga_hints(0);
         screen_counts(black, white, 0, 1);
         int bc = popcount(black), wc = popcount(white);
-        l_clear();
-        l_str("Game over: ");
-        l_str(side_name(1));
-        l_str(" ");
-        l_int(bc);
-        l_str(" - ");
-        l_int(wc);
-        l_str(" ");
-        l_str(side_name(0));
-        l_str(bc == wc ? ". Draw." : ". ");
+        v_clear();
+        v_str("ｼｭｳｷｮｸ: ");
+        v_str(side_kana(1));
+        v_str(" ");
+        v_int(bc);
+        v_str(" - ");
+        v_int(wc);
+        v_str(" ");
+        v_str(side_kana(0));
+        v_str(bc == wc ? "｡ ﾋｷﾜｹ｡" : "｡ ");
         if (bc != wc) {
-            l_str(side_name(bc > wc));
-            l_str(" wins!");
+            v_str(side_kana(bc > wc));
+            v_str("ﾉ ｶﾁ!");
         }
-        l_str("  Press any key.");
+        v_str("  ﾅﾆｶ ｷｰｦ ｵｼﾃｸﾀﾞｻｲ｡");
         screen_status(VGA_YELLOW);
         int from_usb;
         usb_key_flush();

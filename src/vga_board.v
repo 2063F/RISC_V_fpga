@@ -40,9 +40,14 @@
 //
 // Text: 80 x 30 characters of 8 x 16 pixels over the whole screen, from a
 // text RAM the CPU writes (board_io.v: 0x8000_1000 + row * 128 + column, one
-// byte per character). Bits 6:0 are the character (ASCII; src/vga_font.hex
-// holds font8x8_basic by Daniel Hepper, public domain, each row doubled),
-// bit 7 colours it yellow instead of white. With show_board set the board
+// byte per character, white; the same at 0x8000_2000 for yellow). A cell is
+// 9 bits: bit 8 colours it yellow, bits 7:0 are the character. The font,
+// src/vga_font.hex (made by tools/gen_vga_font.py), has 256 characters:
+//   0x20-0x7E ASCII: font8x8_basic by Daniel Hepper (public domain), each
+//             row doubled
+//   0xA1-0xDF half-width katakana (JIS X 0201): the Shinonome 8x16 font
+//             shnm8x16r (public domain)
+//   the rest  blank With show_board set the board
 // covers the text under it (rows 1-28, columns 12-67), so the text around it
 // - row 0, row 29 and 12 columns either side - is free for the game; with
 // show_board clear the whole screen is text (for the menu).
@@ -64,7 +69,7 @@ module vga_board (
     input  wire        red_green,    // 1: red and green stones on a blue board
     input  wire        text_we,      // text RAM write port (CPU)
     input  wire [11:0] text_waddr,   // row * 128 + column
-    input  wire [7:0]  text_wdata,
+    input  wire [8:0]  text_wdata,   // bit 8 = yellow, 7:0 = character
     output reg  [3:0]  vga_r,
     output reg  [3:0]  vga_g,
     output reg  [3:0]  vga_b,
@@ -106,7 +111,7 @@ module vga_board (
     localparam [11:0] COL_YELLOW = 12'hFF0;
 
     localparam [11:0] COL_TEXT        = COL_WHITE;
-    localparam [11:0] COL_TEXT_HI     = COL_YELLOW;  // bit 7 of a character
+    localparam [11:0] COL_TEXT_HI     = COL_YELLOW;  // bit 8 of a text cell
     localparam [11:0] COL_BACKGROUND  = COL_BLACK;   // around the board
     localparam [11:0] COL_GRID        = COL_BLACK;
     localparam [11:0] COL_BOARD       = COL_GREEN;
@@ -216,8 +221,8 @@ module vga_board (
     // -------------------------------------------------------------------------
     // Text
     // -------------------------------------------------------------------------
-    reg [7:0] text_mem [0:4095];       // row * 128 + column; BSRAM
-    reg [7:0] font_mem [0:2047];       // character * 16 + line; BSRAM (ROM)
+    reg [8:0] text_mem [0:4095];       // row * 128 + column; BSRAM
+    reg [7:0] font_mem [0:4095];       // character * 16 + line; BSRAM (ROM)
 
     initial $readmemh("src/vga_font.hex", font_mem);  // path relative to the repo root (build.tcl stages it for Gowin)
 
@@ -226,8 +231,8 @@ module vga_board (
     integer ti;
     initial begin
         for (ti = 0; ti < 4096; ti = ti + 1)
-            text_mem[ti] = 8'd0;
-        text_q = 8'd0; font_q = 8'd0; cell_bits = 8'd0; cell_yellow = 1'b0;
+            text_mem[ti] = 9'd0;
+        text_q = 9'd0; font_q = 8'd0; cell_bits = 8'd0; cell_yellow = 1'b0;
         fetch_valid = 1'b0; fetch_yellow = 1'b0; text_raddr = 12'd0; fetch_line = 4'd0;
     end
     // synthesis translate_on
@@ -248,7 +253,7 @@ module vga_board (
     reg  [11:0] text_raddr;
     reg  [3:0]  fetch_line;
     reg         fetch_valid;
-    reg  [7:0]  text_q;
+    reg  [8:0]  text_q;
     reg  [7:0]  font_q;
     reg  [7:0]  cell_bits;             // font row of the current cell (bit 0 = left)
     reg         cell_yellow;
@@ -261,8 +266,8 @@ module vga_board (
             fetch_valid <= (h_ahead < H_VISIBLE) && (v_ahead < V_VISIBLE);
         end
         text_q       <= text_mem[text_raddr];
-        font_q       <= font_mem[{text_q[6:0], fetch_line}];
-        fetch_yellow <= text_q[7];
+        font_q       <= font_mem[{text_q[7:0], fetch_line}];
+        fetch_yellow <= text_q[8];
         if (pix_en && h_cnt[2:0] == 3'd7) begin
             cell_bits   <= fetch_valid ? font_q : 8'd0;
             cell_yellow <= fetch_yellow;
