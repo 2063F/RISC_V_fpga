@@ -1,6 +1,6 @@
 // =============================================================================
-// main.c - Othello against the AI or between two people, played through the
-// 8x8 matrix keyboard, a USB keyboard on the Dock's USB-A port, and UART
+// main.c - Othello against the AI or between two people, played through a
+// USB keyboard on the Dock's USB-A port, and UART
 // =============================================================================
 // A menu before every game (see setup_game) chooses the game: against the AI
 // at one of six levels, or two people taking turns on the same keyboards;
@@ -10,10 +10,11 @@
 // (red and green, or black and white); the LED matrix shows the two sides in
 // its two colors as before.
 //
-// Press a matrix keyboard key 1-64 to place a stone: key N corresponds to
-// square N-1 (row-major, same numbering as keyboard_scan.c: sq = row*8 + col).
-// A USB keyboard works at the same time: type the square as a letter a-h and
-// a number 1-8, e.g. "d3" (Backspace cancels the letter). usb_keyboard.v
+// Type the square on the USB keyboard as a letter a-h and a number 1-8,
+// e.g. "d3" (Backspace cancels the letter). The 8x8 matrix keyboard is no
+// longer wired (fpga_top reads its columns as no key pressed), but its code
+// stays: key N places a stone on square N-1 (row-major, sq = row*8 + col),
+// which the testbenches use. usb_keyboard.v
 // reports each key as an index 0-63 (see the table at its top); read_move()
 // picks out the letter and number keys from those indexes.
 // Board and status are printed over UART - connect with tools/uart_monitor.ps1 -
@@ -680,7 +681,7 @@ static int setup_game(void)
         }
         l_say(14, row++, VGA_YELLOW);
         l_clear();
-        l_str("Keys 1-12 on the matrix, F1-F12 or 1-9 and 0 on a USB keyboard.");
+        l_str("Choose with F1-F12, or the number keys 1-9 and 0, on a USB keyboard.");
         l_say(8, 26, 0);
 
         int from_usb;
@@ -1015,8 +1016,8 @@ int main(void)
     hart_start(1);
     rup_init();
     stats_init();
-    uart_print("Othello AI (8x8 matrix keyboard edition)\n");
-    uart_print("Press a key (1-64) or type a square like d3 to place a stone.\n");
+    uart_print("Othello AI (USB keyboard edition)\n");
+    uart_print("Type a square like d3 on the USB keyboard to place a stone.\n");
 
     int to_pc = 0;      // a PC sent SB / SW during a game or its game over screen
     for (;;) {
@@ -1070,7 +1071,7 @@ int main(void)
                     l_str(side_name(current_is_black));
                     l_str(").");
                 }
-                l_str(" Press a key (1-64) or type a square (e.g. d3).");
+                l_str(" Type a square on the USB keyboard (e.g. d3).");
                 l_say(0, -1, 0);
                 screen_status(VGA_YELLOW);
                 int sq = read_move(moves);

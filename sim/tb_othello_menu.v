@@ -132,7 +132,7 @@ module tb_othello_menu;
         wait_text("You are White and move second.\n", 31);
         wait_text("AI (Black) is thinking...\n", 26);
         wait_text("Black: 4  White: 1\n", 19);
-        wait_text("Your move (White). Press a key (1-64) or type a square (e.g. d3).\n"
+        wait_text("Your move (White). Type a square on the USB keyboard (e.g. d3).\n"
                  , 48);   // the last 48 characters of that line
 
         step = 4;
@@ -143,12 +143,12 @@ module tb_othello_menu;
         press(7);
         wait_text("Two players: Red moves first.\n", 30);
         wait_text("Red: 2  Green: 2\n", 17);
-        wait_text("Red to move. Press a key (1-64) or type a square (e.g. d3).\n"
+        wait_text("Red to move. Type a square on the USB keyboard (e.g. d3).\n"
                  , 48);
         press(20);                                  // d3
         wait_text("Red played d3\n", 14);
         wait_text("Red: 4  Green: 1\n", 17);
-        wait_text("Green to move. Press a key (1-64) or type a square (e.g. d3).\n"
+        wait_text("Green to move. Type a square on the USB keyboard (e.g. d3).\n"
                  , 48);
 
         #1_000_000;
