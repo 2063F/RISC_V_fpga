@@ -3,8 +3,8 @@
 // divider.v - Multi-cycle restoring divider for RV32M DIV / DIVU / REM / REMU
 // =============================================================================
 // One quotient bit per clock: 34 cycles from `start` to `done` for a normal
-// division, 2 cycles for the degenerate cases (divide by zero, and the signed
-// MIN_INT / -1 overflow).
+// division, 1 cycle for the degenerate cases (divide by zero, and the signed
+// MIN_INT / -1 overflow). The instruction itself also takes the start cycle.
 //
 // Why this is not combinational
 // -----------------------------

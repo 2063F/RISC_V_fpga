@@ -46,6 +46,10 @@ module tb_trap;
 
     always #(CLK_PERIOD/2) clk = ~clk;
 
+    // The first half of a 32-bit instruction in the last halfword of the ROM
+    // (section 6 of trap_test.S)
+    initial #1 uut.imem.mem[8191] = 32'h0013_0013;
+
     task send_byte;
         input [7:0] data;
         integer i;

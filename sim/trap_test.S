@@ -321,6 +321,17 @@ t_cebreak:
     lw   a4, 8(s10)
     EXPECTI a4, 0x8000
 
+    # A 32-bit instruction half inside: mepc is its address, mtval that of the
+    # half that faulted. The testbench puts 0x0013 (addi x0, x0, ...) at 0x7FFE.
+    li   t0, 0x7FFE
+    jalr ra, 0(t0)
+    lw   a4, 0(s10)
+    EXPECTI a4, 1
+    lw   a4, 4(s10)
+    EXPECTI a4, 0x7FFE
+    lw   a4, 8(s10)
+    EXPECTI a4, 0x8000
+
 # -----------------------------------------------------------------------------
 # 7. FENCE, FENCE.I and WFI are no-ops
 # -----------------------------------------------------------------------------
@@ -346,6 +357,22 @@ t_cebreak:
     sub  a2, a1, a0
     EXPECTI a2, 4
 
+    j    1f                         # the first read after a bubble, the second
+    nop                             # right behind other instructions
+1:  rdinstret a0
+    nop
+    nop
+    rdinstret a1
+    sub  a2, a1, a0
+    EXPECTI a2, 3
+    rdinstret a0                    # and the other way round
+    nop
+    j    1f
+    nop
+1:  rdinstret a1
+    sub  a2, a1, a0
+    EXPECTI a2, 3
+
     rdtime a0                       # TIMER_DIV = 1: one tick per clock
     nop
     rdtime a1
@@ -358,6 +385,21 @@ t_cebreak:
     csrw minstret, x0
     csrr a0, minstret
     EXPECTI a0, 0
+    csrw minstret, x0               # the write itself is not counted
+    nop
+    nop
+    j    1f
+    nop
+1:  csrr a0, minstret
+    EXPECTI a0, 3
+    li   a0, -1                     # carry into the high word
+    csrw minstreth, x0
+    csrw minstret, a0
+    nop
+    csrr a0, minstret
+    csrr a1, minstreth
+    EXPECTI a0, 0
+    EXPECTI a1, 1
 
 # -----------------------------------------------------------------------------
 # 9. Timer interrupt: masked by mstatus.MIE, then taken

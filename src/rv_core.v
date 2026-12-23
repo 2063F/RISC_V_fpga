@@ -212,6 +212,7 @@ module rv_core #(
     reg  [6:0]  ex_opcode;
     reg         ex_valid;
     reg         ex_fetch_fault;  // the fetch was outside the instruction ROM
+    reg         ex_fault_hi;     // ... for the second half of the instruction only
     reg         ex_illegal;
     reg         ex_ecall, ex_ebreak, ex_mret;
     reg         ex_csr, ex_csr_write;
@@ -285,7 +286,9 @@ module rv_core #(
             trap_code = irq_code;
         end else if (ex_fetch_fault) begin
             trap_code = `EXC_INST_ACCESS;
-            trap_val  = ex_pc;
+            // The address that faulted: for a 32-bit instruction whose first
+            // half could still be fetched, that of the second half
+            trap_val  = ex_fault_hi ? ex_pc + 32'd2 : ex_pc;
         end else if (ex_illegal) begin
             trap_code = `EXC_ILLEGAL_INST;
             trap_val  = ex_inst;
@@ -338,8 +341,9 @@ module rv_core #(
     // critical path of the whole design: the divider held it to 5.031 MHz, and
     // once that moved out the 32x32->64 multiply carry chain held it to
     // 39.377 MHz - against a 50 MHz constraint in both cases. They now run on
-    // multiplier.v (3 cycles) and divider.v (34 cycles, or 2 for divide-by-zero
-    // and the MIN_INT/-1 overflow) with the pipeline stalled meanwhile.
+    // multiplier.v and divider.v with the pipeline stalled meanwhile: a
+    // multiply stays in EX for 4 cycles and a divide for 35 (2 for
+    // divide-by-zero and the MIN_INT/-1 overflow), the start cycle included.
     //
     // mcycle_started mirrors load_pending: it keeps the start signal a
     // single-cycle pulse even though the instruction sits in EX for the whole
@@ -626,6 +630,7 @@ module rv_core #(
             mcycle_started <= 1'b0;
             instret_pulse  <= 1'b0;
             ex_fetch_fault <= 1'b0;
+            ex_fault_hi    <= 1'b0;
             ex_illegal     <= 1'b0;
             ex_ecall       <= 1'b0;
             ex_ebreak      <= 1'b0;
@@ -685,6 +690,7 @@ module rv_core #(
                 ex_opcode    <= id_inst[6:0];
 
                 ex_fetch_fault <= id_issue && id_fault;
+                ex_fault_hi    <= hold_v && hold_ok;
                 ex_rvc         <= id_rvc;
                 ex_illegal     <= id_illegal;
                 ex_ecall       <= id_ecall;

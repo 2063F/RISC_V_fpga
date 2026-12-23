@@ -78,6 +78,17 @@ module csr_file #(
     reg [31:0] mtval;
     reg [63:0] mcycle;
     reg [63:0] minstret;
+    // instret comes a cycle after the instruction retired, so while it is high
+    // minstret is one behind for the instruction in EX. Reads then take
+    // minstret + 1 from a register of its own, which costs the read path a mux
+    // rather than a 64-bit carry chain.
+    reg [63:0] minstret_inc;        // minstret + 1, except while minstret_wrote
+    reg        minstret_wrote;      // the last instruction wrote minstret(h)
+
+    // An instruction that writes minstret does not count itself: the next one
+    // reads the value written.
+    wire        retired      = instret && !minstret_wrote;
+    wire [63:0] minstret_now = retired ? minstret_inc : minstret;
 
     wire [31:0] mstatus_value = {19'd0, 2'b11, 3'd0, mstatus_mpie, 3'd0, mstatus_mie, 3'd0};
     wire [31:0] mie_value     = {20'd0, mie_meie, 3'd0, mie_mtie, 3'd0, mie_msie, 3'd0};
@@ -121,9 +132,9 @@ module csr_file #(
             `CSR_MCYCLEH,
             `CSR_CYCLEH:    rdata = mcycle[63:32];
             `CSR_MINSTRET,
-            `CSR_INSTRET:   rdata = minstret[31:0];
+            `CSR_INSTRET:   rdata = minstret_now[31:0];
             `CSR_MINSTRETH,
-            `CSR_INSTRETH:  rdata = minstret[63:32];
+            `CSR_INSTRETH:  rdata = minstret_now[63:32];
             `CSR_TIME:      rdata = mtime[31:0];
             `CSR_TIMEH:     rdata = mtime[63:32];
             `CSR_MHARTID:   rdata = HART_ID;
@@ -189,10 +200,16 @@ module csr_file #(
             mtval          <= 32'd0;
             mcycle         <= 64'd0;
             minstret       <= 64'd0;
+            minstret_inc   <= 64'd1;
+            minstret_wrote <= 1'b0;
         end else begin
             mcycle <= mcycle + 64'd1;
-            if (instret)
-                minstret <= minstret + 64'd1;
+            minstret       <= minstret_now;
+            minstret_wrote <= we && (addr == `CSR_MINSTRET || addr == `CSR_MINSTRETH);
+            // After a write this catches up from minstret itself, in the one
+            // cycle in which nothing reads it.
+            if (retired || minstret_wrote)
+                minstret_inc <= (minstret_wrote ? minstret : minstret_inc) + 64'd1;
 
             if (trap) begin
                 mepc_half    <= trap_pc[31:1];
