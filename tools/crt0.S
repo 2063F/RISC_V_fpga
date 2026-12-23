@@ -10,6 +10,13 @@ _start:
     .word 0xF14022F3
     bnez t0, _secondary
 
+    # Put hart 1 back in reset (run control register, src/cpu_top.v). After a
+    # hardware reset it is there already, but a trap can also end up here
+    # (mtvec = 0, or a handler that jumps to _start) with hart 1 running, and
+    # then the ROM reads as 0: the copy below would clear .data and .rodata.
+    li t0, 0x80000200
+    sw x0, 0(t0)
+
     # Set up the stack pointer.
     la sp, __stack_top
 

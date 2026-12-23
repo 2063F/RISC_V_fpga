@@ -246,7 +246,8 @@ static void __attribute__((interrupt("machine"), aligned(4))) rup_trap(void)
     unsigned int cause = read_csr(mcause);
     if ((cause & MCAUSE_INTERRUPT) == 0u) {
         // An exception. With no handler (mtvec = 0) it used to start the
-        // program again from _start; keep it that way.
+        // program again from _start; keep it that way. (crt0.S stops hart 1
+        // first, so that the ROM can be read again.)
         __asm__ volatile ("j _start");
     }
     if (MCAUSE_CODE(cause) == IRQ_M_EXT) {

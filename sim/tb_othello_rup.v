@@ -16,7 +16,8 @@
 //      it sends nothing more
 //   7. BO during a game gets -06, SB during a game starts a new one
 //   8. level 4 (2 harts, depth 2): PI while the AI is thinking is answered
-//      before its move
+//      before its move; an MO sent meanwhile gets -06, and after SW or ED the
+//      move of the dropped game is not sent
 //   9. at the menu a lone MO is dropped without a word; then a game against
 //      the AI at level 1 from the matrix keyboard, and SB in the middle of it
 //      switches to PC mode at once
@@ -347,6 +348,26 @@ module tb_othello_rup;
         next_line;  $display("  > %0s", got);
         if (got[31:16] !== "MO") fail("move at level 4");
         send("ED", 2);
+        // An MO before the AI has moved is out of turn, even if it would be
+        // legal afterwards (c3 is, after the AI's d3)
+        send("SB", 2);
+        send("MOc3", 4);  expect("-06");
+        next_line;  $display("  > %0s", got);
+        if (got[31:16] !== "MO") fail("move after an early MO");
+        // SW while the AI is thinking: the next line is White's answer to d3,
+        // not the move of the game that was dropped
+        send("SB", 2);
+        send("SW", 2);
+        send("MOd3", 4);
+        next_line;  $display("  > %0s", got);
+        sq = got[15:0];
+        if (got[LW-1:32] !== 0 || got[31:16] !== "MO" ||
+            (sq !== "c3" && sq !== "c5" && sq !== "e3"))
+            fail("a move of the dropped game");
+        // The same when the PC ends the game
+        send("SB", 2);
+        send("ED", 2);
+        send("MOd3", 4);  expect("-06");
         send("PI", 2);  expect("+PI");
 
         // ---------------------------------------------------------------

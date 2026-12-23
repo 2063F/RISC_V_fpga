@@ -864,9 +864,11 @@ static SearchResult ai_think(Bitboard black, Bitboard white, int is_black, int l
 // Lines that don't fit the state: SB / SW during a game start a new game
 // (the PC decides; it may have been restarted), MO / PA when it isn't the
 // PC's turn and BO during a game are answered with -06 and dropped, an
-// illegal MO with -05. EB / EW / ED end the game; with no game on they are
-// dropped. A PA from the PC is taken as it is, even if it had a move: the PC
-// is the referee.
+// illegal MO with -05. Lines that come in while the AI is thinking are judged
+// before its move goes out, so an early MO gets its -06, and the move of a
+// game that SB / SW / EB / EW / ED has ended meanwhile is never sent.
+// EB / EW / ED end the game; with no game on they are dropped. A PA from the
+// PC is taken as it is, even if it had a move: the PC is the referee.
 enum { RUP_IDLE, RUP_MY_TURN, RUP_WAIT_OPP };
 
 // A key press (matrix or USB) since the last call, without waiting
@@ -912,6 +914,9 @@ static void rup_session(void)
     Bitboard bo_black = 0, bo_white = 0;
     int have_bo = 0;            // a BO came: the next game starts from that board
     int state = RUP_IDLE;
+    int have_move = 0;          // RUP_MY_TURN: res is the AI's move, not yet sent
+    SearchResult res = { 0 };
+    uint32_t ms = 0;
 
     rup_active = 1;
     rup_cpu_black = 1;
@@ -922,7 +927,10 @@ static void rup_session(void)
     (void)key_pressed();
 
     for (;;) {
-        if (state == RUP_MY_TURN) {
+        RupEvent ev;
+        int have_line = rup_poll(&ev);
+
+        if (!have_line && state == RUP_MY_TURN) {
             int me = rup_cpu_black;
             Bitboard P = me ? black : white;
             Bitboard O = me ? white : black;
@@ -938,10 +946,13 @@ static void rup_session(void)
                 }
                 rup_send("PA");
                 rup_note(me, " ﾊﾟｽ");
-            } else {
+            } else if (!have_move) {
                 rup_status("AI ｶﾞ ｶﾝｶﾞｴﾃｲﾏｽ...");
-                uint32_t ms;
-                SearchResult res = ai_think(black, white, me, rup_level, &ms);
+                res = ai_think(black, white, me, rup_level, &ms);
+                have_move = 1;
+                continue;       // first the lines that came in meanwhile
+            } else {
+                have_move = 0;
                 Bitboard newP, newO;
                 apply_move(P, O, res.square, &newP, &newO);
                 black = me ? newP : newO;
@@ -958,8 +969,7 @@ static void rup_session(void)
             continue;
         }
 
-        RupEvent ev;
-        if (!rup_poll(&ev)) {
+        if (!have_line) {
             if (key_pressed() && state == RUP_IDLE)
                 break;
             continue;
@@ -976,6 +986,7 @@ static void rup_session(void)
                 black = INIT_BLACK;
                 white = INIT_WHITE;
             }
+            have_move = 0;      // the move of the game this one replaces
             rup_cpu_black = ev.type == RUP_EV_SB;
             screen_new_game();
             if (rup_cpu_black) {
