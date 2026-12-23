@@ -55,6 +55,11 @@ module tb_uart_cpu;
     // -------------------------------------------------------------------------
     reg [7:0] rx_char;
     integer char_count;
+    integer errors = 0;
+
+    // The program sends its line over and over: two of them and a bit
+    localparam integer LEN = 34;
+    localparam [8*LEN-1:0] WANT = "Hello, RISC-V!\015\nHello, RISC-V!\015\nHe";
 
     task recv_byte;
         output [7:0] data;
@@ -90,12 +95,13 @@ module tb_uart_cpu;
         rst_n = 1;
         $display("Reset released at time %0t", $time);
 
-        // Receive and print first 35 characters
-        // "Hello, RISC-V!\r\n" = 17 chars × 2 repetitions + a bit extra
+        // Receive, print and check the first characters
         char_count = 0;
         $write("Received: [");
-        while (char_count < 34) begin
+        while (char_count < LEN) begin
             recv_byte(rx_char);
+            if (rx_char !== WANT[8*(LEN-1-char_count) +: 8])
+                errors = errors + 1;
             if (rx_char == 8'h0D) begin
                 // \r — ignore for display, count it
             end else if (rx_char == 8'h0A) begin
@@ -107,6 +113,10 @@ module tb_uart_cpu;
         end
         $display("]");
         $display("=== %0d chars received, simulation complete ===", char_count);
+        if (errors == 0)
+            $display("ALL TESTS PASSED!");
+        else
+            $display("FAIL: %0d wrong characters", errors);
 
         #1000;
         $finish;
@@ -114,8 +124,8 @@ module tb_uart_cpu;
 
     // Timeout guard: if nothing happens in 200 ms sim time → abort
     initial begin
-        #200_000_000_000; // 200ms
-        $display("TIMEOUT: simulation did not finish in time");
+        #200_000_000; // 200ms
+        $display("FAIL: simulation did not finish in time");
         $finish;
     end
 

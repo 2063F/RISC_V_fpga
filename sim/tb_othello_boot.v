@@ -1,8 +1,7 @@
 `timescale 1ns / 1ps
 // =============================================================================
-// tb_othello_boot.v - Boots othello_embedded and captures its UART output.
-// Debug-only testbench to diagnose the reboot loop seen on real hardware;
-// not part of the regular regression suite.
+// tb_othello_boot.v - Boots othello_embedded and checks its first UART output,
+// up to the menu. Written to diagnose a reboot loop seen on real hardware.
 // =============================================================================
 
 module tb_othello_boot;
@@ -55,18 +54,33 @@ module tb_othello_boot;
         $display("=== othello_embedded boot capture ===");
     end
 
+    // The UART output up to the menu, compared byte by byte. A program that
+    // restarts itself (the reboot loop this was written for) prints its first
+    // lines again and fails here.
+    localparam integer LEN = 115;
+    localparam [8*LEN-1:0] WANT = {
+        "Othello AI (USB keyboard edition)\015\n",
+        "Type a square like d3 on the USB keyboard to place a stone.\015\n",
+        "\015\n=== New game ===\015"};
+    integer n;
+
     initial begin
-        while (1) begin
+        for (n = 0; n < LEN; n = n + 1) begin
             recv_byte(rx_val);
             $write("%c", rx_val);
-            $fflush(32'h8000_0001);
+            if (rx_val !== WANT[8*(LEN-1-n) +: 8]) begin
+                $display("\nFAIL: character %0d is %h, want %h", n, rx_val,
+                         WANT[8*(LEN-1-n) +: 8]);
+                $finish;
+            end
         end
+        $display("\nALL TESTS PASSED!");
+        $finish;
     end
 
     initial begin
-        #200_000_000; // 200ms
-        $display("\n=== TIMEOUT (200ms) ===");
-        $fflush(32'h8000_0001);
+        #50_000_000; // 50 ms
+        $display("\nFAIL: timed out");
         $finish;
     end
 

@@ -79,6 +79,21 @@ module tb_printf_demo;
 
     reg [7:0] rx_val;
 
+    // Everything the program prints
+    localparam integer LEN = 269;
+    localparam [8*LEN-1:0] WANT = {
+        "=== Phase 3: Minimal C Runtime & printf Demo ===\015\n",
+        "[PASS] .bss section initialized to 0 successfully.\015\n",
+        "Char: A\015\n",
+        "String: Hello RISC-V!\015\n",
+        "Integer: 12345 (neg: -9876)\015\n",
+        "Hex: 0xdeadbeef (upper: 0xCAFEBABE)\015\n",
+        "Entering Echo Test (Press key)...\015\n",
+        "Received char: 'Z' (0x5a)\015\n",
+        "Done!\015\n"};
+    integer count  = 0;
+    integer errors = 0;
+
     // Reset sequence & UART RX stimulus
     initial begin
         $display("=== Phase 3 printf_demo Simulation Started ===");
@@ -95,6 +110,12 @@ module tb_printf_demo;
         // Wait 5ms for CPU to echo 'Z' and print "Done!"
         #5_000_000;
         $display("\n=== Simulation Complete ===");
+        if (count != LEN)
+            $display("FAIL: %0d characters, want %0d", count, LEN);
+        else if (errors != 0)
+            $display("FAIL: %0d wrong characters", errors);
+        else
+            $display("ALL TESTS PASSED!");
         $fflush(32'h8000_0001);
         $finish;
     end
@@ -104,6 +125,9 @@ module tb_printf_demo;
         while (1) begin
             recv_byte(rx_val);
             $write("%c", rx_val);
+            if (count < LEN && rx_val !== WANT[8*(LEN-1-count) +: 8])
+                errors = errors + 1;
+            count = count + 1;
             $fflush(32'h8000_0001);
         end
     end
@@ -111,7 +135,7 @@ module tb_printf_demo;
     // Safety Timeout
     initial begin
         #40_000_000; // 40ms timeout
-        $display("\nTIMEOUT: Simulation exceeded 40ms limit");
+        $display("\nFAIL: Simulation exceeded 40ms limit");
         $fflush(32'h8000_0001);
         $finish;
     end
