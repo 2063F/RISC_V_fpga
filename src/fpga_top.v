@@ -44,20 +44,30 @@ module fpga_top #(
     // Holding Space on the USB keyboard for 3 s resets the same logic as S1
     // (CPU and its peripherals) and keeps it in reset until Space is let go.
     // The USB host itself stays out of it so the keyboard is not re-enumerated.
+    //
+    // The button is asynchronous to clk, so it goes through a synchroniser, and
+    // cpu_rst_n comes from a register: every flip-flop then leaves reset at the
+    // same clock edge. The initial values also hold the reset for the first
+    // clocks after configuration.
     // =========================================================================
+    reg  [1:0]  rst_btn_sync = 2'b11;
+    always @(posedge clk) rst_btn_sync <= {rst_btn_sync[0], rst_btn};
+    wire        rst_btn_q = rst_btn_sync[1];
+
     wire        usb_space_held;
     reg  [27:0] space_cnt;
     wire        space_rst = (space_cnt == SPACE_RESET_CYCLES);
 
     always @(posedge clk) begin
-        if (rst_btn || !usb_space_held) begin
+        if (rst_btn_q || !usb_space_held) begin
             space_cnt <= 28'd0;
         end else if (!space_rst) begin
             space_cnt <= space_cnt + 28'd1;
         end
     end
 
-    wire cpu_rst_n = ~(rst_btn | space_rst);
+    reg cpu_rst_n = 1'b0;
+    always @(posedge clk) cpu_rst_n <= ~(rst_btn_q | space_rst);
 
     // =========================================================================
     // CPU Instantiation
@@ -245,7 +255,7 @@ module fpga_top #(
     // =========================================================================
     reg [24:0] blink_counter;
     always @(posedge clk) begin
-        if (rst_btn) begin
+        if (rst_btn_q) begin
             blink_counter <= 25'd0;
         end else begin
             blink_counter <= blink_counter + 25'd1;
@@ -256,7 +266,7 @@ module fpga_top #(
     // LED Output Logic
     // =========================================================================
     always @(posedge clk) begin
-        if (rst_btn) begin
+        if (rst_btn_q) begin
             led <= 2'b00;
         end else begin
             // LED[0] is the heartbeat
