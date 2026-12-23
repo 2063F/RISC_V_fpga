@@ -2,6 +2,11 @@
 // =============================================================================
 // board_io.v - Simple board MMIO bridge for LEDs and user button
 // =============================================================================
+// Word access only (LW / SW), except for the VGA text, which is written with
+// SB. The access size is not looked at: SB / SH would write rs2 to the whole
+// register, and LB / LH would return the whole word. Byte lanes here would sit
+// on the slowest load path of the design.
+//
 // Memory map:
 //   0x8000_0020 : LED control register
 //                 - bit 0 controls the status LED overlay

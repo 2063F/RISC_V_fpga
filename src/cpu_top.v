@@ -405,7 +405,8 @@ module cpu_top #(
     // Memory Interface / Address Decoding Outputs
     // =========================================================================
     // The data RAM is 32 KB (0x0001_0000 - 0x0001_7FFF). The decode still
-    // claims the whole 64 KB window, so 0x0001_8000 - 0x0001_FFFF aliases it.
+    // claims the whole 64 KB window; data_memory answers the upper half
+    // (0x0001_8000 - 0x0001_FFFF) with 0 and ignores stores to it.
     wire imem_sel = (dbus_addr < 32'h0000_8000);
     wire dmem_sel = (dbus_addr >= 32'h0001_0000) && (dbus_addr <= 32'h0001_FFFF);
 

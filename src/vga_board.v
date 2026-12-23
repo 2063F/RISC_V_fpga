@@ -206,12 +206,13 @@ module vga_board (
                 (in_y == 6'd0) || (in_y == CELL - 1);
 
     // Disc test in doubled coordinates so the centre (27.5, 27.5) is exact:
-    // d = 2*in - 55 ranges over odd values -55..55.
+    // d = 2*in - 55 ranges over odd values -55..55. (dist2 is the squared
+    // distance; plain "dist" is a SystemVerilog keyword.)
     wire signed [7:0]  dx   = $signed({1'b0, in_x, 1'b0}) - 8'sd55;
     wire signed [7:0]  dy   = $signed({1'b0, in_y, 1'b0}) - 8'sd55;
-    wire        [13:0] dist = dx * dx + dy * dy;
-    wire               disc = (dist < DISC_R2);
-    wire               dot  = (dist < DOT_R2);
+    wire        [13:0] dist2 = dx * dx + dy * dy;
+    wire               disc  = (dist2 < DISC_R2);
+    wire               dot   = (dist2 < DOT_R2);
 
     wire is_black = black_bitmap[sq];
     wire is_white = white_bitmap[sq];
