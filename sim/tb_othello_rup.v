@@ -221,7 +221,7 @@ module tb_othello_rup;
     localparam [8*66-1:0] BO_FORCED =
         "BO0000000000000000000002000002200000021100000100000010000000000000";
     localparam [LW-1:0] MENU_END =
-        "Keys 1-12 on the matrix, F1-F12 or 1-9 and 0 on a USB keyboard.";
+        "Choose with F1-F12, or the number keys 1-9 and 0, on a USB keyboard.";
 
     reg [15:0] sq;
 
@@ -357,7 +357,7 @@ module tb_othello_rup;
         send("MOd3", 4);                // no PC game: dropped, no PC mode
         send("PI", 2);  expect("+PI");
         press(1);                       // vs AI, level 1, you move first (Red)
-        skip_until("Your move (Red). Press a key (1-64) or type a square (e.g. d3).");
+        skip_until("Your move (Red). Type a square on the USB keyboard (e.g. d3).");
         #2_000_000;
         send("SB", 2);
         next_line;  $display("  > %0s", got);
