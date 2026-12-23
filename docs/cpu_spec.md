@@ -207,7 +207,7 @@ SoC がバスを占有したまま、読み出し・演算・書き込みを行�
 - hart 1 はリセットされたまま待機し、hart 0 が `0x8000_0200` の bit 1 に 1 を書くと 0 番地から動き出す。bit 1 を 0 に戻すと再びリセット
 - ROM のポート B は、hart 1 の停止中は `.rodata` の読み出し用、動作中は hart 1 の命令フェッチ用
 - **hart 1 の動作中は ROM からのデータ読み出しが 0 になる。** hart 1 を使うプログラムは `tools/link_mp.ld` でリンクし、`.rodata` を RAM に置く (`crt0.S` がコピー)
-- `crt0.S` は `mhartid` ≠ 0 なら初期化を飛ばし、hart 0 のスタックの `__hart_stack_size` 下に自分のスタックを置いて `hart_main(hartid)` を呼ぶ
+- `crt0.S` は hart 0 ではまず hart 1 を止める (hart 1 の動作中にトラップで 0 番地へ戻っても ROM を読めるように)。`mhartid` ≠ 0 なら初期化を飛ばし、hart 0 のスタックの `__hart_stack_size` 下に自分のスタックを置いて `hart_main(hartid)` を呼ぶ
 - UART 受信割り込みは hart 0 だけに届く
 
 ## 8. クロックとリセット
@@ -289,7 +289,7 @@ LED マトリクスは電流制限抵抗が必要。各色の [3] だけを約 2
 | 検証 | 内容 |
 |:--|:--|
 | 公式テスト | riscv-arch-test 2.7.4 の rv32i_m/I・M・C・privilege 89 本すべて PASS (`sim/arch_test/`) |
-| テストベンチ | `sim/tb_*.v` 35 本 (Icarus Verilog)。命令単体からオセロの対局まで |
+| テストベンチ | `sim/tb_*.v` 38 本 (Icarus Verilog)。命令単体からオセロの対局まで |
 | 圧縮命令 | `rvc_expand.v` を 16 ビットの全 49,152 エンコーディングで GNU as / objdump と照合 |
 | アトミック | `sim/tb_amo.v` (全命令と予約の規則の自己検査)、`examples/multicore_demo.c` (実機で ALL OK) |
 | バスの待ち | `BUS_STRESS` = 1 (乱数の待ち) で `trap_test` が PASS (`sim/tb_bus_stress.v`) |

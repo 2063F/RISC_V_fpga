@@ -22,7 +22,7 @@ RV32IM 命令セットを段階的に実装し、シングルサイクルCPU か
 - 命令ROM・データRAM を BSRAM に配置 (ロード時1サイクルストール)
 - マシンモードの CSR (Zicsr)・例外・割り込み (タイマ / ソフトウェア / UART受信) を実装
   ([詳細](#csr例外割り込み))
-- `sim/` の全テストベンチ (36本) と公式テスト riscv-arch-test (89本) がパスする状態
+- `sim/` の全テストベンチ (38本) と公式テスト riscv-arch-test (89本) がパスする状態
 - Tang Primer 25K で合成・配置配線が通り、2 ハート + VGA・USB キーボードを含む全体で
   50 MHz 制約を満たす (最大 50.492 MHz。[実測値](#実測値-2026-11-28-fpga_topv--othellohex-で合成))
 - **実機 (Tang Primer 25K) で動作確認済み**
@@ -319,7 +319,7 @@ AI 対戦の勝敗はレベルごとに集計され、リセットしても電�
 - 115200 bps、8N1、フロー制御なし。行末は CR LF だけです
 - メニューでキー 11 を押すか、PC から `SB` / `SW` (または `BO`) が届くと PC 対戦モードになります。
   `SB` / `SW` はどの画面で届いても受け付けます: メニュー、終局画面、人との対局中 (その対局は
-  打ち切り、成績に数えない)。AI の思考中に届いたときは、AI が打ち終えてから切り替わります。
+  打ち切り、成績に数えない)。AI の思考中に届いたときは、AI が考え終えてから切り替わります (PC 対戦中なら、その手は送りません)。
   PC 対戦モードでないときに届いた `MO` / `PA` / `EB` などは何も返さずに捨てます
 - PC 対戦モードでは UART にプロトコルの行しか出さず、盤面は VGA と LED マトリクスに出ます。AI はキー 12 のレベル (リセット後は 5 Expert) とキー 10 の持ち時間で打ちます
 - 終局 (`EB` / `EW` / `ED`) のあとは次の `SB` / `SW` を待ちます。対局していないときに
@@ -340,9 +340,10 @@ AI 対戦の勝敗はレベルごとに集計され、リセットしても電�
 `-02` 小文字のコマンド、`-03` CR LF でない行末、`-04` `MO` の座標の書式違反、`-07` 使えない
 バイト、`-00` 引数や長さの違反など。状態に合わない行は次のように扱います (仕様では未確定か任意の部分)。
 
-- 相手の手番でないときの `MO` / `PA`、対局中の `BO`: `-06` を返して捨てる
+- 相手の手番でないときの `MO` / `PA`、対局中の `BO`: `-06` を返して捨てる (AI の思考中に届いた行には、考え終えてから `MOxx` の前に返す)
 - 盤面上で合法でない `MO`: `-05` を返して捨てる (盤面は変えない)
-- 対局中の `SB` / `SW`: 今の対局を捨てて新しい対局を始める (PC が再起動した場合など)
+- 対局中の `SB` / `SW`: 今の対局を捨てて新しい対局を始める (PC が再起動した場合など)。
+  AI の思考中に `SB` / `SW` / `EB` / `EW` / `ED` が届いたら、考えていた手は送らない
 - 合法手がある PC の `PA`: 審判は PC なので、そのまま受け入れる
 - 双方とも置けない局面で AI の番になったとき (PC が最後の手を打ったとき): `PA` は送らず、PC の `EB` / `EW` / `ED` を待つ
 
@@ -469,9 +470,10 @@ RISC_V_fpga/
 │   ├── vga_board.v           # VGA 640x480 RGB444: オセロ盤 + 80x30 字のテキスト (vga_font.hex)
 │   ├── blinky.v              # LED点滅テスト (Phase 1)
 │   └── uart_*.s / uart_*.hex # 手書きアセンブリのテストプログラム
-├── sim/                      # テストベンチ (36本, tb_*.v)
+├── sim/                      # テストベンチ (38本, tb_*.v)
 │   ├── trap_test.S / .hex    # tb_trap.v 用の CSR・例外・割り込み自己検査プログラム
 │   ├── amo_test.S / .hex     # tb_amo.v 用のアトミック命令自己検査プログラム
+│   ├── restart_test.c / .hex # tb_restart.v 用。hart 1 の動作中に _start へ戻るプログラム
 │   └── arch_test/            # 公式テスト riscv-arch-test の実行環境 (下記)
 ├── examples/                 # C / アセンブリのサンプルとビルド済み hex
 │   ├── uart.h                # UART MMIO ヘルパ
@@ -524,8 +526,10 @@ RISC_V_fpga/
 iverilog -I src -o sim/tb_alu.out sim/tb_alu.v src/alu.v
 vvp sim/tb_alu.out
 
-# CPU を含むテストは src/*.v をまとめて渡すのが簡単
-iverilog -I src -o sim/tb_printf_demo.out sim/tb_printf_demo.v src/*.v
+# CPU を含むテストは全ソースをまとめて渡すのが簡単。
+# -s で最上位を指定する。PLL は Gowin 専用なので sim/models のモデルを使う
+iverilog -I src -s tb_printf_demo -o sim/tb_printf_demo.out sim/tb_printf_demo.v \
+    src/*.v src/usb_hid_host/*.v sim/models/*.v
 vvp sim/tb_printf_demo.out
 ```
 
@@ -533,9 +537,10 @@ vvp sim/tb_printf_demo.out
 
 ```powershell
 # PowerShell
+$srcs = (Get-ChildItem src\*.v, src\usb_hid_host\*.v, sim\models\*.v).FullName
 Get-ChildItem sim\tb_*.v | ForEach-Object {
     $out = "sim\$($_.BaseName).out"
-    iverilog -I src -o $out $_.FullName (Get-ChildItem src\*.v).FullName
+    iverilog -I src -s $_.BaseName -o $out $_.FullName $srcs
     vvp -n $out
 }
 ```
@@ -543,8 +548,10 @@ Get-ChildItem sim\tb_*.v | ForEach-Object {
 ```bash
 # bash
 for tb in sim/tb_*.v; do
-    out=sim/$(basename "$tb" .v).out
-    iverilog -I src -o "$out" "$tb" src/*.v && vvp -n "$out"
+    name=$(basename "$tb" .v)
+    out=sim/$name.out
+    iverilog -I src -s "$name" -o "$out" "$tb" \
+        src/*.v src/usb_hid_host/*.v sim/models/*.v && vvp -n "$out"
 done
 ```
 
