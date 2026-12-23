@@ -103,7 +103,11 @@ module uart_rx (
                             rx_ready <= 1'b1;
                             state    <= STATE_DONE;
                         end else begin
-                            state    <= STATE_IDLE; // Framing error, discard
+                            // Framing error, discard. The line is still low
+                            // (a break, or the middle of a byte): going
+                            // straight to IDLE would take that for the next
+                            // start bit.
+                            state    <= STATE_DONE;
                         end
                     end else begin
                         clk_count <= clk_count + 16'd1;
@@ -111,7 +115,7 @@ module uart_rx (
                 end
 
                 STATE_DONE: begin
-                    // Wait for line to go high before returning to IDLE (safeguard)
+                    // Wait for the line to go high before looking for a start bit
                     if (rx_reg2 == 1'b1) begin
                         state <= STATE_IDLE;
                     end
